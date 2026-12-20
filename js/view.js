@@ -31,6 +31,8 @@ const ISLANDS = {
   coast: { visible: [3196 / 4224, 1], pivot: [.663, .746], wide: true }
 };
 const CELEBRATION = 1.1, MARKS = 5;
+const ROUTE_STEP = 1.15, MOST_DOTS = 1500;
+const CLOUD = color(.93, .97, 1), CARGO = color(1, .86, .42), MESSAGE = color(.72, .95, 1);
 
 export class View {
   constructor(canvas) {
@@ -66,6 +68,8 @@ export class View {
     this.scene.add(sun);
     this.#ocean();
     this.places = data.branches.map(spec => this.#island(spec));
+    this.quietRoutes = this.#dots(-15, .55);
+    this.busyRoutes = this.#dots(-14, 1);
     this.ready = this.#trees();
   }
 
@@ -158,8 +162,10 @@ export class View {
 
     for (const item of spec.items) {
       const spot = new THREE.Vector3().addScaledVector(RIGHT, item.offset[0]).addScaledVector(NORTH, item.offset[1]);
-      for (let j = 0; j < 4; j++) {
-        const t = .43 + j * .12;
+      // Stones lead from the edge of the tree's base to the item.
+      const far = spot.length(), from = 2, to = far - .75, stones = Math.max(2, Math.round((to - from) / .85) + 1);
+      for (let j = 0; j < stones; j++) {
+        const t = (from + (to - from) * j / (stones - 1)) / far;
         place.parts.push(this.#disc(root, spot.x * t, -.018, spot.z * t, .21, .17, .036, 0xba906e));
       }
       const key = ITEM_KEYS[ITEMS.indexOf(item.name)], art = `items/${key}.webp`;
@@ -222,6 +228,59 @@ export class View {
       place.tree.add(place.treeMesh);
     }
   }
+
+  // Routes between branches ------------------------------------------------
+
+  #dots(order, opacity) {
+    const mesh = new THREE.InstancedMesh(this.square, new THREE.MeshBasicMaterial({
+      map: this.glow, transparent: true, depthWrite: false, opacity }), MOST_DOTS);
+    mesh.renderOrder = order;     // above the sea, below the islands
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  // shift moves the dots from a to b: 0 and 1 look the same.
+  #line(mesh, a, b, size, shift, tint) {
+    const steps = Math.floor(a.distanceTo(b) / ROUTE_STEP), matrix = new THREE.Matrix4();
+    for (let i = 0; i < steps && mesh.count < MOST_DOTS; i++) {
+      const spot = a.clone().lerp(b, (i + shift) / steps).setY(-.12);
+      mesh.setMatrixAt(mesh.count, matrix.compose(spot, FLAT, new THREE.Vector3(size, size * 1.2, 1)));
+      mesh.setColorAt(mesh.count++, tint);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  #animateRoutes() {
+    const { branches } = this.world, open = branches.map((_, i) => i).filter(i => branches[i].unlocked);
+    const home = i => this.places[i].home, key = open.join();
+    if (key !== this.routeKey) {
+      this.routeKey = key;
+      this.quietRoutes.count = 0;
+      // Join two branches only when no other open branch lies between them. Every open branch stays connected.
+      const gap = (a, b) => home(a).distanceToSquared(home(b));
+      for (const a of open) for (const b of open)
+        if (a < b && !open.some(c => c !== a && c !== b && gap(a, c) + gap(b, c) < gap(a, b)))
+          this.#line(this.quietRoutes, home(a), home(b), .75, .5, CLOUD);
+    }
+    this.quietRoutes.material.color.copy(this.contacting ? ASLEEP : WHITE);
+    // A route in use is bright, and its dots move the same way as the sleigh.
+    this.busyRoutes.visible = !this.contacting;
+    this.busyRoutes.count = 0;
+    const drawn = new Set(), shift = this.time * 1.6 % 1;
+    for (const branch of branches) for (const job of branch.jobs) {
+      if (job.role === ROLES.gathering) continue;
+      const radio = job.role === ROLES.radio, out = radio ? job.outbound : job.carrying;
+      const here = branch.stage - 1, there = radio ? job.signal.supplier.stage - 1 : this.#branchAt(job.target);
+      const [a, b] = out ? [here, there] : [there, here], tint = radio ? MESSAGE : out ? CARGO : CLOUD, id = [a, b, radio].join();
+      if (drawn.has(id)) continue;
+      drawn.add(id);
+      this.#line(this.busyRoutes, home(a), home(b), .95, shift, tint);
+    }
+  }
+  #branchAt(place) { return this.world.branches.findIndex(b => b.place.x === place.x && b.place.z === place.z); }
 
   // Camera ---------------------------------------------------------------
 
@@ -494,6 +553,7 @@ export class View {
   render(step) {
     this.time += step;
     this.#tints();
+    this.#animateRoutes();
     this.places.forEach((place, i) => {
       this.#animateParty(place, step);
       this.#animateCrew(this.world.branches[i], place, step);

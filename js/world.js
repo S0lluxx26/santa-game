@@ -1,11 +1,13 @@
 // The game rules. They follow PrototypeWorld.cs in the Unity project step by step,
 // and saved games use the same format.
 import * as data from './data.js';
+import { levels, costs } from './balance.js';
 
 export const FINAL_YEAR = 8;
 // The order matters: saved games store the staff of each role in this order.
 export const ROLES = { radio: 0, delivery: 1, gathering: 2 };
 export const UPGRADES = { speed: 0, storage: 1, workers: 2, groundSpeed: 4, flightSpeed: 5, wishCapacity: 6 };
+const UPGRADE_KEYS = { 0: 'harvestSeconds', 1: 'storage', 2: 'workers', 4: 'groundSpeed', 5: 'flightSpeed', 6: 'wishCapacity' };
 export const DIFFICULTY = { easy: 0, normal: 1, hard: 2 };
 
 const WISH_CUTOFF_DAY = 273;      // October 1
@@ -132,7 +134,7 @@ export class Branch {
     this.nextNode = 0;
   }
   level(type) { return this.upgrades[type]; }
-  #stats(type) { return data.levels[this.upgrades[type]]; }
+  #stats(type) { return levels[this.upgrades[type]]; }
   get workers() { return this.#stats(UPGRADES.workers).workers; }
   get storage() { return this.#stats(UPGRADES.storage).storage; }
   get harvestSeconds() { return this.#stats(UPGRADES.speed).harvestSeconds; }
@@ -551,18 +553,15 @@ export class World {
     this.#complete(branch);
   }
 
+  // Returns null at the highest level.
   upgradeCost(branch, type) {
-    const level = branch.level(type);
-    if (level + 1 >= data.levels.length) return null;
-    return type === UPGRADES.workers ? data.levels[level + 1].workerCost : 30 * 2 ** level;
+    return costs[UPGRADE_KEYS[type]][branch.level(type)] ?? null;
   }
 
   // Only valid while upgradeCost returns a price.
   upgradeValues(branch, type) {
-    const key = { [UPGRADES.speed]: 'harvestSeconds', [UPGRADES.groundSpeed]: 'groundSpeed', [UPGRADES.flightSpeed]: 'flightSpeed',
-      [UPGRADES.workers]: 'workers', [UPGRADES.storage]: 'storage', [UPGRADES.wishCapacity]: 'wishCapacity' }[type];
-    const level = branch.level(type);
-    return [data.levels[level][key], data.levels[level + 1][key]];
+    const key = UPGRADE_KEYS[type], level = branch.level(type);
+    return [levels[level][key], levels[level + 1][key]];
   }
 
   upgrade(branch, type) {
@@ -684,7 +683,7 @@ export class World {
       branch.lifetimeCompleted = whole(saved.lifetimeCompleted);
       branch.nextNode = whole(saved.nextNode);
       if (saved.upgrades.length !== 7) throw new Error('Damaged save data.');
-      branch.upgrades = saved.upgrades.map(level => whole(level, 0, data.levels.length - 1));
+      branch.upgrades = saved.upgrades.map(level => whole(level, 0, levels.length - 1));
       branch.assigned = [0, 0, 0];
       saved.assigned.forEach((amount, role) => { for (let i = 0; i < whole(amount, 0, 99); i++) branch.assign(role, 1); });
       for (const { item, origins } of saved.stock) for (const origin of origins) branch.deposit(itemOf(item), whole(origin, 0, this.branches.length));
