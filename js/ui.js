@@ -1,5 +1,6 @@
 // All screens, buttons and labels. They are normal HTML on top of the three.js map.
 import { World, ROLES, UPGRADES, FINAL_YEAR, groupItems } from './world.js';
+import { rules } from './balance.js';
 import { ITEMS } from './view.js';
 import { T, F, LANGUAGES, settings, keepSettings, showLanguage, load, store, hasSave,
   applyVolume, playMusic, pauseMusic, allowSound, tap, bell } from './settings.js';
@@ -10,22 +11,28 @@ const UPGRADE_ROWS = [['채취 속도', UPGRADES.speed], ['지상 속도', UPGRA
   ['직원 수', UPGRADES.workers], ['소원 수용량', UPGRADES.wishCapacity]];
 const DIFFICULTIES = ['쉬움', '보통', '어려움'];
 const START_TUTORIAL = [
-  '안녕하세요! 함께 소원을 이뤄 봐요.\n지도를 드래그하거나 WASD로 이동하고, 휠이나 두 손가락으로 확대하거나 축소할 수 있어요.',
-  '나무 옆 느낌표를 눌러 소원을 수락해 주세요. 채취 직원이 배치되어 있으면 필요한 재료를 자동으로 모아요.',
-  '소원은 9월까지 도착해요. 12월 25일까지 소원을 이루지 못하면 신뢰도가 떨어져요.\n신뢰도가 0이 되면 실패해요. {0}년 차 마지막 날까지 신뢰도를 지키면 클리어예요!'];
+  '산타 팀을 이끌어 모두의 크리스마스 소원을 이뤄 주세요!\n목표: {0}년 동안 신뢰도 ♥ 를 지키세요. ♥ 가 0이 되면 게임이 끝나요.',
+  '12월 25일까지 이루지 못한 소원마다 ♥ 를 1 잃어요. 소원을 이루면 골드를 받고, 골드로 지부를 키워요.\n첫 소원을 함께 이뤄 봐요!'];
+// The first wish, step by step. The game waits during the first three steps.
+const COACH = [
+  '소원이 도착했어요! 나무 옆의 빨간 ! 를 눌러 수락하세요.',
+  '재료가 필요해요. 나무 옆에 서 있는 직원을 클릭하세요. (휴대폰: 탭)',
+  '이제 빛나는 재료를 우클릭하세요. (휴대폰: 탭) 아래 버튼을 눌러도 돼요.',
+  '잘했어요! 채취 담당 직원은 필요한 재료를 알아서 모아요. 재료가 다 모이면 소원이 이루어져요.',
+  '소원을 이루고 골드를 받았어요! 나무를 클릭하세요. 여기에서 업그레이드와 직원 배치를 할 수 있어요.'];
 const CONTACT_TUTORIAL = [
-  '새 지부가 열렸어요! 다른 지부의 자원이 필요하면 나무의 교신 명령을 누르고 해당 지부를 선택해 주세요. 교신과 자원 전달 직원도 배치해 주세요.',
-  '교신 화면에서 마우스를 드래그하면 여러 지부를 한 번에 선택할 수 있어요. 교신 가능한 직원 수만큼 먼저 선택된 지부부터 출발해요.',
-  '교신으로 요청받은 재료가 모두 준비되면 생산 지부 나무 옆에 배송 버튼이 나타나요. 버튼을 누르면 가까운 지부부터 배송해요.',
-  '배송 직원이 부족해도 남은 배송은 직원이 돌아오면 자동으로 출발해요. 새로 준비된 배송은 버튼을 다시 눌러 주세요.'];
+  '새 지부가 열렸어요! 지부마다 다른 재료가 있어요. 다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)',
+  '부탁한 재료가 준비되면 그 지부에 빨간 배송 버튼이 나타나요. 버튼을 누르거나 그 지부의 직원을 직접 보내세요.'];
 const UPGRADE_TUTORIAL = ['이곳에서 채취 속도, 지상 속도, 공중 속도, 직원 수와 소원 수용량을 골드로 업그레이드할 수 있어요.'];
 const GUIDE = [
   '나무 옆의 빨간 ! 를 눌러 소원을 수락하세요.',
-  '채취 직원이 필요한 재료를 자동으로 모아요.',
+  '채취 직원이 필요한 재료를 자동으로 모아요. 직원을 클릭하고 재료를 우클릭하면 직접 시킬 수도 있어요. (휴대폰: 탭)',
   '나무를 누르고 업그레이드를 골라 지부를 더 빠르게 만드세요. 골드가 필요해요.',
-  '다른 지부의 재료가 필요하면 나무의 교신 명령으로 요청하세요.',
+  '다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)',
   '요청한 재료가 준비되면 생산 지부의 배송 버튼을 누르세요.',
-  '12월 25일까지 소원을 이루세요. 신뢰도를 지키며 {0}년을 버티면 클리어예요!'];
+  '금색 ×2 는 추가 소원이에요. 골드를 두 배로 받지만, 수락하고 실패하면 신뢰도가 떨어져요. 거절해도 괜찮아요.',
+  '12월 25일까지 소원을 이루세요. 신뢰도를 지키며 {0}년을 버티면 클리어예요! 한 해 동안 실패가 없으면 신뢰도를 1 되찾아요.'];
+const REFUSED = { busy: '쉬고 있는 직원이 없어요.', full: '이 재료는 더 보관할 수 없어요.', nothing: '지금은 이 지부에 부탁하거나 보낼 재료가 없어요.' };
 const GUIDE_KEYS = '이동: 지도 드래그 또는 WASD  ·  확대: 휠 또는 두 손가락  ·  일시정지: Esc';
 
 // el('button.green', { onclick }, child, 'text') makes one HTML element.
@@ -76,6 +83,8 @@ export class Screens {
     this.message = T('나무 옆 ! 로 의뢰 수락   ·   직원 배치에서 채취 인원을 늘리면 자동으로 일해요.');
     this.resultShown = false;
     this.drag = null;
+    this.worker = null;          // { branch, figure } while a worker is selected
+    this.coach = -1;             // step of the guided first wish
     this.listOpen = false;
     this.windows.replaceChildren();
     this.effects.replaceChildren();
@@ -156,6 +165,15 @@ export class Screens {
     this.contactHint = el('.contact-hint');
     this.contactCancel = button('', 'gray', () => this.close());
     this.contactBar = el('.contact-bar', { hidden: true }, this.contactHint, this.contactCancel);
+    this.taskTitle = el('b');
+    this.taskHint = el('p');
+    this.taskButtons = el('.tasks');
+    this.taskBar = el('.task-bar', { hidden: true }, el('.task-heading', {}, el('div', {}, this.taskTitle, this.taskHint), this.taskCancel = button('✕', 'gray', () => this.#dropWorker())), this.taskButtons);
+    this.coachText = el('p');
+    this.coachCount = el('b');
+    this.coachSkip = button('', 'gray', () => this.#endCoach());
+    this.coachCard = el('.coach', { hidden: true }, this.coachCount, this.coachText, this.coachSkip);
+    this.coachArrow = el('.coach-arrow', { hidden: true }, el('i', {}, '▼'));
     this.notice = el('.notice', { hidden: true });
     this.notice.setAttribute('role', 'status');
     this.vacationText = el('b');
@@ -164,8 +182,8 @@ export class Screens {
     this.vacation = el('.vacation', { hidden: true }, el('div', {}, this.vacationText, this.vacationHint), this.skipButton);
     this.modal = el('.modal-layer');
     this.windows = el('.windows');
-    root.append(this.labelLayer, this.effects, this.selection, this.header, this.sidebar, this.contactBar,
-      this.vacation, this.modal, this.notice, this.windows);
+    root.append(this.labelLayer, this.effects, this.selection, this.header, this.sidebar, this.contactBar, this.taskBar,
+      this.vacation, this.coachArrow, this.coachCard, this.modal, this.notice, this.windows);
     // Buttons click, and the first click of all allows music.
     document.addEventListener('pointerdown', allowSound, { capture: true });
     document.addEventListener('keydown', allowSound, { capture: true });
@@ -212,6 +230,7 @@ export class Screens {
       for (const node of label.nodes) {
         show(node.plate, details);
         if (!details) continue;
+        node.plate.classList.toggle('goal', this.worker?.branch === branch);
         write(node.plate, `${T(node.item)}  ${branch.stock(node.item)}/${world.storageFor(branch, node.item)}`);
         const point = view.project(node.point);
         put(node.plate, point.x, point.y + 24 * scale);
@@ -230,7 +249,10 @@ export class Screens {
         write(label.staff, `${branch.totalAssigned}/${branch.workers}`);
         write(label.wishes, `${branch.acceptedCount}/${branch.wishCapacity}`);
         write(label.lock, this.#unlockText(branch));
-        write(label.mark, '!  ' + branch.waiting);
+        // Normal wishes come first. The gold button offers a bonus wish.
+        const bonus = !!branch.offered?.extra, offers = branch.missions.filter(w => !w.accepted && w.extra === bonus).length;
+        write(label.mark, `${bonus ? '×' + rules.bonusPay : '!'}  ${offers}`);
+        label.mark.classList.toggle('bonus', bonus);
         const nameY = open && branch === selected ? menuBottom - menuHeight - 34 * scale : top.y - 20 * scale;
         put(label.name, top.x, nameY);
         put(label.title, home.x, home.y + 95 * scale);
@@ -270,7 +292,7 @@ export class Screens {
 
   #updateStatus() {
     const { world } = this, { month, day } = world.date, two = value => String(value).padStart(2, '0');
-    write(this.status, `${F('{0}년', world.year)} ${two(month)}/${two(day)}      ◈  ${world.gold} G      ♥  ${world.trust}/5      ${T('소원')}  ${world.totalCompleted}/${world.totalMissions}`);
+    write(this.status, `${F('{0}년', `${world.year}/${FINAL_YEAR}`)} ${two(month)}/${two(day)}      ◈  ${world.gold} G      ♥  ${world.trust}/5      ${T('소원')}  ${world.totalCompleted}/${world.totalMissions}`);
     this.speedButtons.forEach((node, i) => node.classList.toggle('chosen', i + 1 === this.speed));
     show(this.vacation, world.inVacation && !this.titleScreen);
     if (world.inVacation) write(this.vacationText, F('{0}  {1}초', T(world.summerVacation ? '여름휴가' : '겨울휴가'), Math.ceil(world.vacationRemaining)));
@@ -287,6 +309,8 @@ export class Screens {
     write(this.wishHint, T('의뢰를 눌러 이동한 뒤 나무 옆 ! 로 수락'));
     write(this.contactHint, T('나무를 클릭하거나 드래그해 교신할 지부를 선택하세요'));
     write(this.contactCancel, T('취소'));
+    this.taskCancel.ariaLabel = T('취소');
+    write(this.coachSkip, T('건너뛰기'));
     write(this.vacationHint, T('업무는 쉬어요. 업그레이드와 직원 배치를 하기 좋은 시간이에요!'));
     write(this.skipButton, T('휴가 스킵'));
     this.pauseButton.ariaLabel = T('일시정지');
@@ -318,13 +342,13 @@ export class Screens {
     show(this.pages, pages > 1);
     const shown = wishes.slice(this.page * PAGE, this.page * PAGE + PAGE);
     // A card under the mouse must not be replaced while the player clicks, so only changed cards are redrawn.
-    const signature = shown.map(({ branch, wish }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish.spec)]).join() + settings.language;
+    const signature = shown.map(({ branch, wish }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish)]).join() + settings.language;
     if (signature === this.shownWishes) return;
     this.shownWishes = signature;
     this.cards.replaceChildren(...shown.map(({ branch, wish }) => {
-      const status = (wish.extra ? T('추가') + ' · ' : '') + T(wish.accepted ? '진행 중' : '대기');
-      return el(`button.card.${branch.id}`, { onclick: () => this.#focus(branch) },
-        el('strong', {}, el('span', {}, T(branch.name)), el('span', {}, status), el('span', {}, `${world.reward(branch, wish.spec)} G`)),
+      const status = (wish.extra ? `${T('추가')} ×${rules.bonusPay} · ` : '') + T(wish.accepted ? '진행 중' : '대기');
+      return el(`button.card.${branch.id}${wish.extra ? '.bonus' : ''}`, { onclick: () => this.#focus(branch) },
+        el('strong', {}, el('span', {}, T(branch.name)), el('span', {}, status), el('span', {}, `${world.reward(branch, wish)} G`)),
         el('p', {}, settings.language ? T(wish.spec.id) : wish.spec.text),
         el('.needs', {}, ...groupItems(wish.spec.required).map(([item, amount]) => {
           const have = branch.stock(item), maker = world.producers.get(item);
@@ -397,7 +421,81 @@ export class Screens {
 
   // Player actions ----------------------------------------------------------
 
+  // Selecting a worker and giving orders.
+  #choose(branch, figure) {
+    this.close();
+    this.worker = { branch, figure };
+    this.view.chosen = figure;
+    tap();
+  }
+  #dropWorker() {
+    this.worker = this.view.chosen = null;
+  }
+  // target is the name of a material or another branch.
+  #order(target) {
+    const { branch, figure } = this.worker, index = branch.stage - 1, world = this.world;
+    const problem = typeof target === 'string' ? world.gatherByHand(branch, target) : world.sendByHand(branch, target);
+    if (problem) return this.#branchError(branch, REFUSED[problem]);
+    tap();
+    this.ordered = true;
+    const sent = figure.trip ? this.view.idle(index) : figure;
+    this.view.sent = sent;
+    // Continue with the next free worker, so several orders go quickly.
+    const next = branch.free > 0 ? this.view.idle(index, sent) : null;
+    if (next) this.worker.figure = this.view.chosen = next;
+    else this.#dropWorker();
+  }
+
+  #drawTasks() {
+    const { world, worker } = this;
+    show(this.taskBar, !!worker && !this.menu && !this.waiting && !world.over);
+    // Messages move up, so they never cover the task bar.
+    this.notice.style.bottom = this.taskBar.hidden ? '' : this.taskBar.offsetHeight + 30 * this.unit + 12 + 'px';
+    if (this.taskBar.hidden) return;
+    const { branch } = worker;
+    const items = branch.items.map(item => [item, world.missingForRequest(branch, item)]);
+    const visits = world.branches.map(target => [target, world.taskAt(branch, target)]).filter(([, task]) => task);
+    const signature = [settings.language, branch.id, branch.free, ...items.flat(), ...visits.flatMap(([target, task]) => [target.id, task.kind, task.amount])].join();
+    if (signature === this.shownTasks) return;
+    this.shownTasks = signature;
+    write(this.taskTitle, `${T(branch.name)}  ·  ${F('쉬는 직원 {0}명', branch.free)}`);
+    write(this.taskHint, T('지도에서 재료나 다른 지부를 우클릭(탭)하거나 아래에서 고르세요.'));
+    this.taskButtons.replaceChildren(
+      ...items.map(([item, need]) => el(`button.task${need ? '.green' : '.gray'}`, { onclick: () => this.#order(item) }, icon(item), T(item) + (need ? ` ×${need}` : ''))),
+      ...visits.map(([target, { kind, amount }]) => button(kind === 'deliver' ? F('{0}에 배송', T(target.name)) : F('{0}에 재료 {1}개 부탁', T(target.name), amount), kind === 'deliver' ? 'red' : 'dark', () => this.#order(target))));
+  }
+
+  // The guided first wish.
+  #endCoach() {
+    this.coach = -1;
+    store('seen.coach', true);
+  }
+  #drawCoach() {
+    const first = this.world.branches[0], { view } = this;
+    if (this.coach >= 0) {
+      const done = [first.acceptedCount + first.lifetimeCompleted > 0, !!this.worker, this.ordered, first.lifetimeCompleted > 0, this.menu === 'tree'][this.coach];
+      if (done) { if (++this.coach === COACH.length) this.#endCoach(); }
+      else if (this.coach === 2 && !this.worker) this.coach = 1;
+    }
+    const visible = this.coach >= 0 && !this.waiting && !this.world.over;
+    show(this.coachCard, visible);
+    let point = null;
+    if (visible) {
+      write(this.coachCount, `${this.coach + 1} / ${COACH.length}`);
+      write(this.coachText, T(COACH[this.coach]));
+      const mark = this.labels[0].mark.getBoundingClientRect(), idle = view.idle(0);
+      const item = first.items.find(name => this.world.missingForRequest(first, name) > 0) ?? first.items[0];
+      if (this.coach === 0) point = { x: mark.x + mark.width / 2, y: mark.y };
+      if (this.coach === 1 && idle) point = view.project(idle.body.position, 1.7);
+      if (this.coach === 2) point = view.project(view.places[0].nodes.find(node => node.item === item).point, 2.4);
+      if (this.coach === 4) point = view.home(0, 4);
+    }
+    show(this.coachArrow, !!point);
+    if (point) this.coachArrow.style.transform = `translate(${point.x.toFixed(1)}px,${point.y.toFixed(1)}px) translate(-50%,-100%)`;
+  }
+
   close() {
+    this.#dropWorker();
     if (this.menu === 'contact') {
       this.#endDrag(false);
       this.view.restoreView();
@@ -406,6 +504,7 @@ export class Screens {
     this.dirty = true;
   }
   select(branch) {
+    this.#dropWorker();
     if (this.menu === 'contact') {
       const sent = this.world.request(this.selected, branch);
       this.close();
@@ -433,6 +532,8 @@ export class Screens {
     const { canvas } = this;
     this.pointers = new Map();
     canvas.addEventListener('pointerdown', event => this.#pointerDown(event));
+    // Labels must not block a right-click on the map below them.
+    this.labelLayer.addEventListener('pointerdown', event => { if (event.button === 2) this.#pointerDown(event); });
     addEventListener('pointermove', event => this.#pointerMove(event));
     addEventListener('pointerup', event => this.#pointerUp(event, true));
     addEventListener('pointercancel', event => this.#pointerUp(event, false));
@@ -457,7 +558,7 @@ export class Screens {
 
   #pointerDown(event) {
     if (this.waiting || this.menu === 'upgrade') return;
-    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, button: event.button, moved: false, onMap: event.target === this.canvas });
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, button: event.ctrlKey ? 2 : event.button, moved: false, onMap: event.target === this.canvas || event.button === 2 });
     if (this.pointers.size > 1) {
       this.#endDrag(false);
       for (const pointer of this.pointers.values()) pointer.moved = true;
@@ -466,6 +567,10 @@ export class Screens {
 
   #pointerMove(event) {
     const pointer = this.pointers.get(event.pointerId);
+    if (!pointer && event.pointerType === 'mouse') {
+      const over = event.target === this.canvas && !this.waiting && this.menu !== 'contact' && this.view.pickWorker(event.clientX, event.clientY, false);
+      this.canvas.style.cursor = over ? 'pointer' : '';
+    }
     if (!pointer) return;
     const before = [...this.pointers.values()].map(p => ({ x: p.x, y: p.y }));
     const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
@@ -490,8 +595,20 @@ export class Screens {
     this.pointers.delete(event.pointerId);
     if (!pointer) return;
     if (this.drag) return this.#endDrag(finished);
-    if (!finished || pointer.moved || !pointer.onMap || pointer.button !== 0 || this.waiting) return;
-    const branch = this.world.branches[this.view.pick(event.clientX, event.clientY)];
+    if (!finished || pointer.moved || !pointer.onMap || pointer.button === 1 || this.waiting) return;
+    const { clientX: x, clientY: y } = event, right = pointer.button === 2, touch = event.pointerType !== 'mouse';
+    if (this.menu !== 'contact') {
+      const hit = right ? null : this.view.pickWorker(x, y, touch);
+      if (hit) return this.#choose(this.world.branches[hit.index], hit.figure);
+      if (this.worker) {
+        const index = this.worker.branch.stage - 1, item = this.view.pickItem(index, x, y);
+        if (item) return this.#order(item);
+        const target = this.world.branches[this.view.pickIsland(x, y)];
+        if ((right || touch) && target?.unlocked && target !== this.worker.branch) return this.#order(target);
+      }
+    }
+    if (right) return;
+    const branch = this.world.branches[this.view.pick(x, y)];
     if (branch && (this.menu !== 'contact' || (branch.unlocked && branch !== this.selected))) this.select(branch);
     else this.close();
   }
@@ -531,7 +648,7 @@ export class Screens {
     if (this.confirmation) return this.#closeConfirmation();
     if (this.pausePanel) return this.#resume();
     if (this.waiting) return;
-    if (this.menu) this.close();
+    if (this.menu || this.worker) this.close();
     else this.#pause();
   }
 
@@ -551,12 +668,13 @@ export class Screens {
     const { world } = this;
     if (!this.waiting) {
       if (world.inVacation) world.advanceVacation(step);
-      const deadline = world.advance(step * this.speed);
+      // The world waits while a new player learns the first three steps.
+      const deadline = this.coach >= 0 && this.coach < 3 ? false : world.advance(step * this.speed);
       this.#autoSave();
       if (deadline) {
         this.close();
         this.page = 0;
-        if (!world.over) this.#notify(F('크리스마스 마감! 실패 {0}건.', world.lastFailed) + ' ' + T(world.year === FINAL_YEAR ? '올해가 끝나면 클리어예요!' : '새 의뢰는 내년에 도착해요.'));
+        if (!world.over) this.#notify((world.lastTrustGain ? F('완벽한 크리스마스! 신뢰도 +{0}.', world.lastTrustGain) : F('크리스마스 마감! 실패 {0}건.', world.lastFailed)) + ' ' + T(world.year === FINAL_YEAR ? '올해가 끝나면 클리어예요!' : '새 의뢰는 내년에 도착해요.'));
       }
       if (this.menu !== 'upgrade') this.#moveWithKeys(step);
       if (!this.menu && !this.waiting && !world.over && world.branches[1].unlocked && !load('seen.contact'))
@@ -570,6 +688,8 @@ export class Screens {
     if (this.titleScreen || this.resultShown) return;
     this.#updateStatus();
     this.#updateLabels();
+    this.#drawTasks();
+    this.#drawCoach();
     this.view.render(this.waiting ? 0 : step);
   }
 
@@ -617,6 +737,8 @@ export class Screens {
       this.loadFailed = false;
       this.#setWorld(new World(this.difficulty));
       playMusic('game');
+      this.ordered = false;
+      if (!load('seen.coach')) this.coach = 0;
       this.#showTutorial(START_TUTORIAL, '게임 안내');
     };
     if (!hasSave()) return start();

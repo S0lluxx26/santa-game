@@ -70,6 +70,12 @@ export class View {
     this.places = data.branches.map(spec => this.#island(spec));
     this.quietRoutes = this.#dots(-15, .55);
     this.busyRoutes = this.#dots(-14, 1);
+    this.ring = this.#picture(this.#draw((x, y) => (1 - Math.abs(Math.hypot(x, y) - .82) / .16) * 2), -4);
+    this.ring.quaternion.copy(FLAT);
+    this.ring.material.color.copy(CARGO);
+    this.ring.visible = false;
+    this.chosen = null;      // the worker the player selected
+    this.sent = null;        // the worker who gets the next direct order
     this.ready = this.#trees();
   }
 
@@ -365,11 +371,43 @@ export class View {
     return best;
   }
 
+  // The worker under the cursor: { index, figure }, or null.
+  pickWorker(x, y, touch) {
+    let best = null, nearest = Math.max(touch ? 24 : 12, .8 * this.pixels);
+    this.places.forEach((place, index) => {
+      for (const figure of place.crew) {
+        if (!figure.body.visible) continue;
+        const point = this.project(figure.body.position, .75), away = Math.hypot(x - point.x, y - point.y);
+        if (away < nearest) { nearest = away; best = { index, figure }; }
+      }
+    });
+    return best;
+  }
+  // The material of one branch under the cursor, or null.
+  pickItem(index, x, y) {
+    let best = null, nearest = Math.max(26, 1.5 * this.pixels);
+    for (const node of this.places[index].nodes) {
+      const point = this.project(node.point, .8), away = Math.hypot(x - point.x, y - point.y);
+      if (away < nearest) { nearest = away; best = node.item; }
+    }
+    return best;
+  }
+  // The island under the cursor, or -1.
+  pickIsland(x, y) {
+    const away = this.places.map((_, i) => { const p = this.home(i, 0); return Math.hypot(x - p.x, (y - p.y) / PITCH) / this.pixels; });
+    const nearest = Math.min(...away);
+    return nearest < 7.5 ? away.indexOf(nearest) : -1;
+  }
+  // A worker of this branch who is standing still.
+  idle(index, except = null) {
+    return this.places[index].crew.find(f => f !== except && !f.trip && f.body.visible) ?? null;
+  }
+
   // World -----------------------------------------------------------------
 
   setWorld(world) {
     this.world = world;
-    this.contacting = null;
+    this.contacting = this.chosen = this.sent = null;
     for (const place of this.places) {
       for (const worker of [...place.crew, ...place.flyers]) {
         this.scene.remove(worker.body, worker.shadow);
@@ -453,8 +491,10 @@ export class View {
     }
     for (const trip of trips) {
       if (place.crew.some(worker => worker.trip === trip)) continue;
-      const free = place.crew.findLast(worker => !worker.trip);
+      const ordered = trip.byHand && place.crew.includes(this.sent) && !this.sent.trip ? this.sent : null;
+      const free = ordered ?? place.crew.findLast(worker => !worker.trip && worker !== this.chosen) ?? place.crew.findLast(worker => !worker.trip);
       if (!free) continue;
+      if (ordered) this.sent = null;
       free.trip = trip;
       free.last = trip.progress;
       free.offset.copy(free.body.position).sub(this.#ground(trip.position));
@@ -558,6 +598,11 @@ export class View {
       this.#animateParty(place, step);
       this.#animateCrew(this.world.branches[i], place, step);
     });
+    this.ring.visible = !!this.chosen?.body.visible && !this.contacting;
+    if (this.ring.visible) {
+      this.ring.position.copy(this.chosen.shadow.position);
+      this.ring.scale.setScalar(1.75 + Math.sin(performance.now() / 180) * .08);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }

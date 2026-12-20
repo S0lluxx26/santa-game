@@ -6,6 +6,13 @@ import { levels as unityLevels } from './data.js';
 const flightSpeed = [9, 12, 15.5, 19.5, 24, 30];
 export const levels = unityLevels.map((level, i) => ({ ...level, flightSpeed: flightSpeed[i] }));
 
+// Rules that Unity does not have yet. There they would be 0, 1 and false.
+export const rules = {
+  trustForPerfectYear: 1,    // trust gained at Christmas when no wish was missed (never above 5)
+  bonusPay: 2,               // bonus wishes pay this many times the normal gold
+  bonusByChoice: true        // normal wishes are accepted first, bonus wishes one at a time
+};
+
 // Gold for levels 1 to 5.
 const doubling = first => [1, 2, 4, 8, 16].map(step => first * step);
 export const costs = {

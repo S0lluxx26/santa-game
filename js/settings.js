@@ -20,11 +20,110 @@ export const hasSave = () => { try { return localStorage.getItem(PREFIX + 'save'
 
 // Texts that only the web version needs: Chinese, Japanese, English, Vietnamese.
 const WEB_TEXTS = {
-  '안녕하세요! 함께 소원을 이뤄 봐요.\n지도를 드래그하거나 WASD로 이동하고, 휠이나 두 손가락으로 확대하거나 축소할 수 있어요.': [
-    '你好！一起来实现愿望吧。\n拖动地图或按 WASD 移动，用滚轮或双指缩放。',
-    'こんにちは！一緒に願いをかなえましょう。\nマップをドラッグするか WASD で移動し、ホイールか2本指で拡大・縮小できます。',
-    'Hello! Let’s make wishes come true together.\nDrag the map or use WASD to move. Use the wheel or two fingers to zoom.',
-    'Xin chào! Hãy cùng nhau thực hiện các điều ước.\nKéo bản đồ hoặc dùng WASD để di chuyển. Dùng con lăn hoặc hai ngón tay để phóng to, thu nhỏ.'],
+  '새 추가 의뢰가 도착했어요. 보상이 {0}배예요!': [
+    '收到额外心愿，报酬{0}倍！', '追加の依頼が届きました。報酬は{0}倍！', 'New bonus wish! It pays ×{0}.', 'Có điều ước thêm mới! Thưởng gấp {0}.'],
+  '완벽한 크리스마스! 신뢰도 +{0}.': [
+    '完美的圣诞节！信任值 +{0}。', '完璧なクリスマス！信頼度 +{0}。', 'Perfect Christmas! Trust +{0}.', 'Giáng Sinh hoàn hảo! Niềm tin +{0}.'],
+  '금색 ×2 는 추가 소원이에요. 골드를 두 배로 받지만, 수락하고 실패하면 신뢰도가 떨어져요. 거절해도 괜찮아요.': [
+    '金色 ×2 是额外心愿：报酬翻倍，但接受后没完成会降低信任值。不接受也没关系。',
+    '金色の ×2 は追加の依頼です。報酬は2倍ですが、引き受けて失敗すると信頼度が下がります。断っても大丈夫です。',
+    'A gold ×2 is a bonus wish. It pays double, but you lose trust if you accept it and miss it. You may ignore it.',
+    'Nút vàng ×2 là điều ước thêm. Thưởng gấp đôi, nhưng nhận rồi mà lỡ thì mất niềm tin. Bạn có thể bỏ qua.'],
+  '12월 25일까지 소원을 이루세요. 신뢰도를 지키며 {0}년을 버티면 클리어예요! 한 해 동안 실패가 없으면 신뢰도를 1 되찾아요.': [
+    '请在12月25日前实现心愿。保住信任值，坚持{0}年即可通关！全年没有失败可恢复1点信任值。',
+    '12月25日までに願いを叶えましょう。信頼度を守って{0}年続ければクリア！失敗のない年は信頼度が1戻ります。',
+    'Finish wishes by December 25. Keep some trust for {0} years to win! A year with no missed wish gives back 1 trust.',
+    'Hoàn thành điều ước trước ngày 25/12. Giữ được niềm tin suốt {0} năm là thắng! Năm không lỡ điều ước nào được lại 1 niềm tin.'],
+  '산타 팀을 이끌어 모두의 크리스마스 소원을 이뤄 주세요!\n목표: {0}년 동안 신뢰도 ♥ 를 지키세요. ♥ 가 0이 되면 게임이 끝나요.': [
+    '带领圣诞老人团队，实现大家的圣诞心愿！\n目标：在{0}年内守住信任值 ♥。♥ 降到 0 就失败。',
+    'サンタのチームを率いて、みんなのクリスマスの願いをかなえましょう！\n目標：{0}年間、信頼度 ♥ を守ること。♥ が 0 になるとゲーム終了です。',
+    'Lead a team of Santas and make everyone’s Christmas wishes come true!\nYour goal: keep your trust ♥ for {0} years. At 0 ♥ the game is over.',
+    'Hãy dẫn dắt đội Santa và thực hiện điều ước Giáng Sinh của mọi người!\nMục tiêu: giữ niềm tin ♥ trong {0} năm. Khi ♥ về 0, trò chơi kết thúc.'],
+  '12월 25일까지 이루지 못한 소원마다 ♥ 를 1 잃어요. 소원을 이루면 골드를 받고, 골드로 지부를 키워요.\n첫 소원을 함께 이뤄 봐요!': [
+    '12月25日前每有一个心愿没完成，就失去 1 ♥。完成心愿可得金币，用金币升级分部。\n一起来完成第一个心愿吧！',
+    '12月25日までにかなえられなかった願い1つにつき ♥ を1つ失います。願いをかなえるとゴールドがもらえ、支部を強化できます。\n最初の願いを一緒にかなえましょう！',
+    'Each wish you miss by December 25 costs 1 ♥. Each wish you finish pays gold, and gold makes your branches stronger.\nLet’s do the first wish together!',
+    'Mỗi điều ước bị lỡ sau ngày 25/12 làm mất 1 ♥. Mỗi điều ước hoàn thành cho vàng để nâng cấp chi nhánh.\nHãy cùng làm điều ước đầu tiên!'],
+  '소원이 도착했어요! 나무 옆의 빨간 ! 를 눌러 수락하세요.': [
+    '心愿来了！点击树旁的红色 ! 来接受。',
+    '願いが届きました！木のそばの赤い ! を押して引き受けましょう。',
+    'A wish is here! Click the red ! next to the tree to accept it.',
+    'Có điều ước mới! Nhấn dấu ! màu đỏ cạnh cây để nhận.'],
+  '재료가 필요해요. 나무 옆에 서 있는 직원을 클릭하세요. (휴대폰: 탭)': [
+    '需要材料。点击站在树旁的员工。（手机：轻触）',
+    '材料が必要です。木のそばに立っているスタッフをクリックしましょう。（スマホ：タップ）',
+    'You need materials. Click a worker standing by the tree. (Phone: tap)',
+    'Bạn cần nguyên liệu. Nhấp vào một nhân viên đứng cạnh cây. (Điện thoại: chạm)'],
+  '이제 빛나는 재료를 우클릭하세요. (휴대폰: 탭) 아래 버튼을 눌러도 돼요.': [
+    '现在右键点击发光的材料。（手机：轻触）也可以用下方按钮。',
+    '次は光っている材料を右クリックしましょう。（スマホ：タップ）下のボタンでもできます。',
+    'Now right-click a glowing material. (Phone: tap) You can also use the buttons below.',
+    'Giờ nhấp chuột phải vào nguyên liệu đang sáng. (Điện thoại: chạm) Bạn cũng có thể dùng các nút bên dưới.'],
+  '잘했어요! 채취 담당 직원은 필요한 재료를 알아서 모아요. 재료가 다 모이면 소원이 이루어져요.': [
+    '做得好！采集员工会自动收集所需材料。材料齐了，心愿就会实现。',
+    '上手です！採取担当は必要な材料を自動で集めます。材料がそろうと願いがかないます。',
+    'Well done! Gathering staff also collect what is needed by themselves. When all materials are home, the wish comes true.',
+    'Giỏi lắm! Nhân viên thu thập cũng tự lấy những thứ cần. Khi đủ nguyên liệu, điều ước thành hiện thực.'],
+  '소원을 이루고 골드를 받았어요! 나무를 클릭하세요. 여기에서 업그레이드와 직원 배치를 할 수 있어요.': [
+    '心愿实现了，你得到了金币！点击树，可以在这里升级和分配员工。',
+    '願いがかない、ゴールドをもらいました！木をクリックしましょう。ここで強化とスタッフの配置ができます。',
+    'Wish granted, and you earned gold! Click the tree. Here you can buy upgrades and change staff.',
+    'Điều ước đã thành và bạn nhận được vàng! Nhấp vào cây. Tại đây bạn có thể nâng cấp và phân công nhân viên.'],
+  '새 지부가 열렸어요! 지부마다 다른 재료가 있어요. 다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)': [
+    '新分部开放了！每个分部有不同的材料。需要其他分部的材料时，点击员工，再右键点击那个分部。（手机：轻触）',
+    '新しい支部が開きました！支部ごとに材料が違います。ほかの支部の材料が必要なら、スタッフをクリックしてその支部を右クリックしましょう。（スマホ：タップ）',
+    'A new branch is open! Each branch has different materials. To ask for them, click a worker, then right-click that branch. (Phone: tap)',
+    'Chi nhánh mới đã mở! Mỗi chi nhánh có nguyên liệu khác nhau. Để xin nguyên liệu, nhấp vào nhân viên rồi nhấp chuột phải vào chi nhánh đó. (Điện thoại: chạm)'],
+  '부탁한 재료가 준비되면 그 지부에 빨간 배송 버튼이 나타나요. 버튼을 누르거나 그 지부의 직원을 직접 보내세요.': [
+    '材料准备好后，那个分部会出现红色配送按钮。点击按钮，或直接派那里的员工送去。',
+    '頼んだ材料がそろうと、その支部に赤い配送ボタンが出ます。ボタンを押すか、その支部のスタッフを直接送りましょう。',
+    'When the materials are ready, a red delivery button appears at that branch. Press it, or send one of its workers yourself.',
+    'Khi nguyên liệu sẵn sàng, nút giao hàng màu đỏ hiện ở chi nhánh đó. Nhấn nút, hoặc tự cử nhân viên ở đó đi giao.'],
+  '채취 직원이 필요한 재료를 자동으로 모아요. 직원을 클릭하고 재료를 우클릭하면 직접 시킬 수도 있어요. (휴대폰: 탭)': [
+    '采集员工会自动收集所需材料。你也可以点击员工，再右键点击材料来下令。（手机：轻触）',
+    '採取担当は必要な材料を自動で集めます。スタッフをクリックして材料を右クリックすると、直接指示もできます。（スマホ：タップ）',
+    'Gathering staff collect what is needed by themselves. You can also click a worker, then right-click a material. (Phone: tap)',
+    'Nhân viên thu thập tự lấy những thứ cần. Bạn cũng có thể nhấp vào nhân viên rồi nhấp chuột phải vào nguyên liệu. (Điện thoại: chạm)'],
+  '다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)': [
+    '需要其他分部的材料时，点击员工，再右键点击那个分部。（手机：轻触）',
+    'ほかの支部の材料が必要なら、スタッフをクリックしてその支部を右クリックしましょう。（スマホ：タップ）',
+    'Need materials from another branch? Click a worker, then right-click that branch. (Phone: tap)',
+    'Cần nguyên liệu từ chi nhánh khác? Nhấp vào nhân viên rồi nhấp chuột phải vào chi nhánh đó. (Điện thoại: chạm)'],
+  '쉬고 있는 직원이 없어요.': [
+    '没有空闲的员工。',
+    '手の空いたスタッフがいません。',
+    'No worker is free.',
+    'Không có nhân viên nào rảnh.'],
+  '이 재료는 더 보관할 수 없어요.': [
+    '这种材料存满了。',
+    'この材料はこれ以上保管できません。',
+    'There is no more room for this material.',
+    'Không còn chỗ chứa nguyên liệu này.'],
+  '지금은 이 지부에 부탁하거나 보낼 재료가 없어요.': [
+    '现在没有需要向这个分部索取或配送的材料。',
+    '今はこの支部に頼む材料も、送る材料もありません。',
+    'There is nothing to ask for or deliver at this branch now.',
+    'Hiện không có gì để xin hoặc giao ở chi nhánh này.'],
+  '쉬는 직원 {0}명': [
+    '空闲员工 {0} 人',
+    '手の空いたスタッフ {0}人',
+    'Free workers: {0}',
+    'Nhân viên rảnh: {0}'],
+  '지도에서 재료나 다른 지부를 우클릭(탭)하거나 아래에서 고르세요.': [
+    '在地图上右键点击（轻触）材料或其他分部，或在下面选择。',
+    '地図で材料やほかの支部を右クリック（タップ）するか、下から選びましょう。',
+    'Right-click (tap) a material or another branch on the map, or choose below.',
+    'Nhấp chuột phải (chạm) vào nguyên liệu hoặc chi nhánh khác trên bản đồ, hoặc chọn bên dưới.'],
+  '{0}에 배송': [
+    '配送到{0}',
+    '{0}へ配送',
+    'Deliver to {0}',
+    'Giao đến {0}'],
+  '{0}에 재료 {1}개 부탁': [
+    '向{0}索取 {1} 件材料',
+    '{0}に材料を{1}個頼む',
+    'Ask {0} for {1}',
+    'Xin {0}: {1} món'],
   '이동: 지도 드래그 또는 WASD  ·  확대: 휠 또는 두 손가락  ·  일시정지: Esc': [
     '移动：拖动地图或 WASD  ·  缩放：滚轮或双指  ·  暂停：Esc',
     '移動：マップをドラッグまたは WASD  ·  拡大：ホイールか2本指  ·  一時停止：Esc',

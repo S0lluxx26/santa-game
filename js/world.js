@@ -1,7 +1,7 @@
 // The game rules. They follow PrototypeWorld.cs in the Unity project step by step,
 // and saved games use the same format.
 import * as data from './data.js';
-import { levels, costs } from './balance.js';
+import { levels, costs, rules } from './balance.js';
 
 export const FINAL_YEAR = 8;
 // The order matters: saved games store the staff of each role in this order.
@@ -15,7 +15,7 @@ const CHRISTMAS_END_DAY = 359;    // December 26
 const WARNINGS = [[267, 3], [328, 1]];
 const REGIONS_BY_YEAR = [1, 2, 3, 4, 5, 5, 6, 6, 7];
 const CATEGORY_WEIGHT = { food: 25, gift: 20, animal: 15, family: 15, play: 15, special: 10 };
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 1, MOST_TRUST = 5;
 // Unity calculates trips with 32-bit numbers. Rounding the same way keeps both versions in step.
 const f32 = Math.fround;
 
@@ -145,7 +145,9 @@ export class Branch {
   get completed() { return count(this.missions, w => w.complete); }
   get acceptedCount() { return count(this.missions, w => w.accepted && !w.complete); }
   get waiting() { return count(this.missions, w => !w.accepted); }
-  get offered() { return this.missions.find(w => !w.accepted); }
+  get offered() {
+    return (rules.bonusByChoice && this.missions.find(w => !w.accepted && !w.extra)) || this.missions.find(w => !w.accepted);
+  }
   makes(item) { return this.items.includes(item); }
   stock(item) { return this.stocked.get(item)?.length ?? 0; }
   origin(item, index) { return this.stocked.get(item)[index] || this.stage; }
@@ -170,10 +172,13 @@ export class Branch {
     const [x, y] = this.spec.items.find(node => node.name === item).offset;
     return { x: f32(this.place.x + (x + y) * half), z: f32(this.place.z + (y - x) * half) };
   }
-  active(role) { return count(this.jobs, job => job.role === role); }
+  // Work the player ordered directly is done by any free worker, so it does not use up a role.
+  active(role) { return count(this.jobs, job => job.role === role && !job.byHand); }
+  get free() { return this.workers - this.jobs.length; }
   available(role) { return this.jobs.length < this.workers && this.assigned[role] - this.active(role) > 0; }
-  start(job) {
-    if (!this.available(job.role)) return false;
+  start(job, byHand = false) {
+    if (byHand ? this.free <= 0 : !this.available(job.role)) return false;
+    job.byHand = byHand;
     this.jobs.push(job);
     return true;
   }
@@ -201,7 +206,7 @@ export class World {
     this.gold = 0;
     this.totalEarned = 0;
     this.elapsed = 0;
-    this.trust = 5;
+    this.trust = MOST_TRUST;
     this.nextVacationIsSummer = true;
     this.summerVacation = false;
     this.vacationRemaining = 0;
@@ -219,6 +224,7 @@ export class World {
     this.tutorialWishes = 0;
     this.deferredWishes = 0;
     this.lastFailed = 0;
+    this.lastTrustGain = 0;         // only for the message at Christmas
     this.lifetimeFailed = 0;
     this.wishVersion = 0;
     this.#setDifficulty(difficulty);
@@ -293,7 +299,7 @@ export class World {
         this.arrivalsRemaining--;
         this.nextArrival = this.arrivalsRemaining > 0 ? this.nextArrival + this.arrivalInterval : Infinity;
         this.#issue(1, extra);
-        this.#emit('changed', null, extra ? '새 추가 의뢰가 도착했어요.' : '새 의뢰가 도착했어요.');
+        this.#emit('changed', null, extra ? '새 추가 의뢰가 도착했어요. 보상이 {0}배예요!' : '새 의뢰가 도착했어요.', rules.bonusPay);
         continue;
       }
       if (target < deadline || newYear < deadline) break;
@@ -302,7 +308,8 @@ export class World {
       this.deadlinesProcessed++;
       this.lastFailed = this.branches.reduce((n, b) => n + count(b.missions, w => !w.complete && (!w.extra || w.accepted)), 0);
       this.lifetimeFailed += this.lastFailed;
-      this.trust = Math.max(0, this.trust - this.lastFailed);
+      this.lastTrustGain = this.lastFailed ? 0 : Math.min(MOST_TRUST - this.trust, rules.trustForPerfectYear);
+      this.trust = Math.max(0, this.trust - this.lastFailed) + this.lastTrustGain;
       resolved = true;
       this.nextArrival = Infinity;
       if (!this.over && this.deadlinesProcessed < FINAL_YEAR) {
@@ -355,6 +362,13 @@ export class World {
     for (let i = 0; i < amount; i++) {
       const active = new Set(this.branches.flatMap(b => b.missions).filter(w => !w.complete).map(w => w.spec.id));
       let available = data.missions.filter(m => m.stage === stage && !active.has(m.id));
+      if (!available.length && rules.bonusByChoice) {
+        // Refused bonus wishes must not hold back normal ones: one gives up its place.
+        if (extra) continue;
+        const open = w => w.extra && !w.accepted && w.spec.stage === stage;
+        const holder = this.branches.find(b => b.missions.some(open));
+        if (holder) available = [holder.missions.splice(holder.missions.findIndex(open), 1)[0].spec];
+      }
       if (!available.length) { this.deferredWishes++; continue; }
       const prefer = list => { if (list.length) available = list; return list.length > 0; };
 
@@ -396,11 +410,13 @@ export class World {
 
   accept(branch) {
     if (!this.#playable(branch) || !branch.offered || branch.acceptedCount >= branch.wishCapacity) return false;
+    // A bonus wish is a risk, so it never comes along with other wishes.
+    const alone = rules.bonusByChoice && branch.offered.extra;
     do {
       branch.offered.accepted = true;
       this.wishVersion++;
       this.#complete(branch);
-    } while (branch.offered && branch.acceptedCount < branch.wishCapacity);
+    } while (!alone && branch.offered && !(rules.bonusByChoice && branch.offered.extra) && branch.acceptedCount < branch.wishCapacity);
     return true;
   }
 
@@ -421,21 +437,63 @@ export class World {
     return this.#playable(source) ? count(this.#openSignals(source), signal => this.#readyForDelivery(signal)) : 0;
   }
 
+  #queueDelivery(signal) {
+    for (const order of this.#waitingOrders(signal)) {
+      order.origin = order.source.origin(order.item, 0);
+      order.source.take(order.item);
+      order.queued = true;
+    }
+    this.deliveryQueue.push(signal);
+  }
+
   dispatchReadyDeliveries(source) {
     if (!this.#playable(source)) return 0;
     const far = signal => (signal.supplier.place.x - signal.requester.place.x) ** 2 + (signal.supplier.place.z - signal.requester.place.z) ** 2;
     let queued = 0;
     for (const signal of this.#openSignals(source).sort((a, b) => far(a) - far(b))) {
       if (!this.#readyForDelivery(signal)) continue;
-      for (const order of this.#waitingOrders(signal)) {
-        order.origin = source.origin(order.item, 0);
-        source.take(order.item);
-        order.queued = true;
-      }
-      this.deliveryQueue.push(signal);
+      this.#queueDelivery(signal);
       queued++;
     }
     return queued;
+  }
+
+  // Direct orders -----------------------------------------------------------
+  // They return '' when a worker starts, or the reason why not.
+
+  gatherByHand(branch, item) {
+    if (!this.#playable(branch) || !branch.makes(item)) return 'nothing';
+    if (branch.free <= 0) return 'busy';
+    if (!this.#hasSpace(branch, item)) return 'full';
+    const order = { source: branch, destination: branch, item, signal: null, origin: 0, byHand: true };
+    this.#startGather(order);
+    this.orders.push(order);
+    return '';
+  }
+
+  #deliveriesTo(source, target) {
+    return [...this.deliveryQueue, ...this.#openSignals(source).filter(signal => this.#readyForDelivery(signal))]
+      .filter(signal => signal.supplier === source && signal.requester === target);
+  }
+
+  // What a worker of this branch could do at another one: deliver, request materials, or nothing (null).
+  taskAt(branch, target) {
+    if (!this.#playable(branch) || !this.#playable(target) || branch === target) return null;
+    if (this.#deliveriesTo(branch, target).length) return { kind: 'deliver', amount: 0 };
+    const amount = target.items.reduce((n, item) => n + this.missingForRequest(branch, item), 0);
+    return amount ? { kind: 'request', amount } : null;
+  }
+
+  sendByHand(branch, target) {
+    const task = this.taskAt(branch, target);
+    if (!task) return 'nothing';
+    if (branch.free <= 0) return 'busy';
+    if (task.kind === 'request') return this.request(branch, target, true) ? '' : 'nothing';
+    const signal = this.#deliveriesTo(branch, target)[0];
+    if (!this.deliveryQueue.includes(signal)) this.#queueDelivery(signal);
+    if (!this.#startDelivery(this.orders.filter(o => o.signal === signal && o.queued), true)) return 'busy';
+    this.deliveryQueue.splice(this.deliveryQueue.indexOf(signal), 1);
+    return '';
   }
 
   #startQueuedDeliveries() {
@@ -449,13 +507,13 @@ export class World {
     }
   }
 
-  #startDelivery(batch) {
+  #startDelivery(batch, byHand = false) {
     const { source, destination, item } = batch[0];
     // Without a flight upgrade setting, couriers would fly at 7; every level has one.
     const trip = new Trip(source, ROLES.delivery, item, destination.place, 0, source.flightSpeed,
       () => { for (const order of batch) this.#deposit(order, order.destination, order.origin); });
-    if (!source.start(trip)) return false;
-    for (const order of batch) Object.assign(order, { queued: false, inTransit: true, trip });
+    if (!source.start(trip, byHand)) return false;
+    for (const order of batch) Object.assign(order, { queued: false, inTransit: true, trip, byHand });
     return true;
   }
 
@@ -478,12 +536,12 @@ export class World {
     return Math.max(0, destination.required(item) - destination.stock(item) - this.#reserved(destination, item));
   }
 
-  request(destination, source) {
+  request(destination, source, byHand = false) {
     if (!this.#playable(source) || !this.#playable(destination) || destination === source) return false;
     const needed = source.items.flatMap(item => Array(this.missingForRequest(destination, item)).fill(item));
     if (!needed.length) return false;
     const signal = { requester: destination, supplier: source, item: needed[0], amount: needed.length, received: false };
-    if (!destination.start(new RadioTrip(signal, destination.flightSpeed))) return false;
+    if (!destination.start(new RadioTrip(signal, destination.flightSpeed), byHand)) return false;
     for (const item of needed) this.orders.push({ source, destination, item, signal, origin: 0 });
     this.#emit('changed', destination, '{0}에 필요한 자원을 요청했어요.', source.name);
     return true;
@@ -539,7 +597,7 @@ export class World {
     const { source, item } = order;
     const trip = new Trip(source, ROLES.gathering, item, source.nodePlace(item), source.harvestSeconds, source.groundSpeed,
       () => this.#deposit(order, source, source.stage));
-    if (!source.start(trip)) return false;
+    if (!source.start(trip, order.byHand)) return false;
     order.collecting = true;
     order.trip = trip;
     return true;
@@ -573,14 +631,15 @@ export class World {
   }
 
   // Missing items are priced at the branch that can make them.
-  reward(branch, mission) {
-    if (mission.id in data.rewards) return data.rewards[mission.id];
+  reward(branch, wish) {
+    const mission = wish.spec, times = wish.extra ? rules.bonusPay : 1;
+    if (mission.id in data.rewards) return data.rewards[mission.id] * times;
     let total = 0;
     for (const [item, amount] of groupItems(mission.required))
       for (let i = 0; i < amount; i++)
         total += i < branch.stock(item) ? data.prices[branch.origin(item, i) - 1]
           : priceOf(branch.makes(item) ? branch : this.producers.get(item));
-    return total;
+    return total * times;
   }
 
   #complete(branch) {
@@ -588,7 +647,7 @@ export class World {
     for (const wish of branch.missions) {
       if (!wish.accepted || wish.complete) continue;
       if (groupItems(wish.spec.required).some(([item, n]) => branch.stock(item) < n)) continue;
-      const gold = this.reward(branch, wish.spec);
+      const gold = this.reward(branch, wish);
       this.gold += gold;
       this.totalEarned += gold;
       for (const item of wish.spec.required) branch.take(item);
@@ -604,7 +663,7 @@ export class World {
     if (completed && this.deferredWishes > 0 && !this.yearPending && this.#canIssueAt(this.workTime ?? this.elapsed)) {
       const waiting = this.deferredWishes;
       this.deferredWishes = 0;
-      this.#issue(waiting, true);
+      this.#issue(waiting, !rules.bonusByChoice);
     }
   }
 
@@ -633,7 +692,8 @@ export class World {
       orders: this.orders.map(o => {
         const state = o.inTransit ? 3 : o.queued ? 2 : o.collecting ? 1 : 0;
         return { source: o.source.id, destination: o.destination.id, item: o.item, request: o.signal ? signals.indexOf(o.signal) : -1,
-          origin: o.origin, state, progress: state === 1 || state === 3 ? o.trip.progress : 0 };
+          origin: o.origin, state, progress: state === 1 || state === 3 ? o.trip.progress : 0,
+          ...(o.byHand && (state === 1 || state === 3) ? { byHand: true } : {}) };
       }),
       deliveryQueue: this.deliveryQueue.map(s => signals.indexOf(s)).filter(i => i >= 0)
     };
@@ -702,7 +762,7 @@ export class World {
     const deliveries = new Map();
     for (const saved of save.orders) {
       const order = { source: branchOf(saved.source), destination: branchOf(saved.destination), item: itemOf(saved.item),
-        origin: saved.origin, signal: saved.request < 0 ? null : signalAt(saved.request) };
+        origin: saved.origin, signal: saved.request < 0 ? null : signalAt(saved.request), byHand: saved.byHand === true };
       if (saved.state === 1) {
         // This can fail if the worker got another role during the trip. A request then waits for
         // another worker, and local gathering starts again by itself.
@@ -717,7 +777,7 @@ export class World {
     }
     this.deliveryQueue = save.deliveryQueue.map(signalAt);
     for (const [signal, { batch, progress }] of deliveries) {
-      if (this.#startDelivery(batch)) batch[0].trip.resume(progress);
+      if (this.#startDelivery(batch, batch[0].byHand)) batch[0].trip.resume(progress);
       else {
         for (const order of batch) order.queued = true;
         this.deliveryQueue.push(signal);

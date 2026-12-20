@@ -93,6 +93,19 @@ b.coast { background: #43a1aa; } b.summer { background: #559b56; } b.desert { ba
 .vacation b { font-size: .26rem; white-space: pre; } .vacation p { color: var(--gold); font-size: .22rem; } .vacation button { flex: none; }
 .contact-bar { position: absolute; left: 50%; bottom: .6rem; transform: translateX(-50%); display: flex; align-items: center; gap: .3rem; background: var(--ink); color: #fff; font-weight: bold; border-radius: .16rem; padding: .14rem .2rem .14rem .4rem; width: max-content; max-width: 94vw; }
 
+/* Selected worker */
+.plate.goal { background: var(--gold); color: var(--ink); }
+.task-bar { position: absolute; left: 50%; bottom: .3rem; transform: translateX(-50%); display: grid; gap: .12rem; background: rgb(20 36 41 / .94); color: #fff; border-radius: .18rem; padding: .14rem .18rem; width: max-content; max-width: min(96vw, 13rem); pointer-events: auto; }
+.task-heading { display: flex; align-items: center; justify-content: space-between; gap: .3rem; } .task-heading b { color: var(--gold); font-size: .27rem; white-space: pre-wrap; } .task-heading p { font-size: .22rem; } .task-heading button { flex: none; min-width: .56rem; padding: 0; }
+.tasks { display: flex; flex-wrap: wrap; gap: .1rem; } .task { display: flex; align-items: center; gap: .1rem; font-weight: bold; } .task .icon { width: .4rem; height: .4rem; background-color: rgb(255 255 255 / .85); border-radius: .08rem; }
+
+/* Guided first wish */
+.coach { position: absolute; left: 50%; top: 1.1rem; transform: translateX(-50%); display: flex; align-items: center; gap: .22rem; background: var(--paper); border: .06rem solid #ff7474; border-radius: .18rem; box-shadow: var(--shadow); padding: .14rem .2rem; width: max-content; max-width: min(94vw, 9.4rem); }
+.coach b { flex: none; color: var(--green); font-size: .26rem; } .coach p { font-size: .28rem; } .coach button { flex: none; }
+.coach-arrow { position: absolute; left: 0; top: 0; color: var(--gold); font-size: .62rem; line-height: 1; text-shadow: 0 0 .05rem #000, 0 .03rem .05rem #000; }
+.coach-arrow i { display: block; font-style: normal; animation: point .8s infinite alternate ease-in-out; }
+@keyframes point { to { transform: translateY(-.2rem); } }
+
 /* Windows */
 .window, .shade { position: absolute; inset: 0; pointer-events: auto; display: grid; place-items: center; }
 .dim, .shade { background: rgb(8 26 33 / .78); }
@@ -137,6 +150,7 @@ b.coast { background: #43a1aa; } b.summer { background: #559b56; } b.desert { ba
 .compact .list-button { display: block; }
 .compact aside { display: none; top: auto; bottom: .1rem; right: .1rem; width: 4.6rem; max-height: calc(100% - 2rem); }
 .compact .list-open aside { display: flex; }
+.compact .coach { top: 1.1rem; } .compact .task-bar { bottom: .1rem; }
 .compact .notice { bottom: .3rem; width: max-content; } .compact .vacation { top: 1.1rem; }
 .compact .tutorial .dialogue { padding-right: 2.6rem; } .compact .tutorial > img { height: 2.9rem; right: .2rem; }
 .compact .tree-menu button { min-height: .7rem; }
@@ -144,7 +158,8 @@ b.coast { background: #43a1aa; } b.summer { background: #559b56; } b.desert { ba
   .title .picture { background-size: cover; background-position: 73% 50%; }
   .choices { left: 50%; bottom: 6%; width: 5.4rem; } .start { width: 5.4rem; }
   .languages { flex-wrap: wrap; right: 2.4rem; }
-  .compact .vacation { top: 1.8rem; } .upgrades .grid { grid-template-columns: 1fr 1fr; }
+  .compact .vacation, .compact .coach { top: 1.8rem; } .upgrades .grid { grid-template-columns: 1fr 1fr; }
   .result > .row { flex-direction: column; gap: 0; }
 }
+.mark.bonus { background: var(--gold); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .mark { animation: none; } }
