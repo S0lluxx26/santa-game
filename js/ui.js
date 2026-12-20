@@ -1,0 +1,784 @@
+// All screens, buttons and labels. They are normal HTML on top of the three.js map.
+import { World, ROLES, UPGRADES, FINAL_YEAR, groupItems } from './world.js';
+import { ITEMS } from './view.js';
+import { T, F, LANGUAGES, settings, keepSettings, showLanguage, load, store, hasSave,
+  applyVolume, playMusic, pauseMusic, allowSound, tap, bell } from './settings.js';
+
+const PAGE = 3;
+const ROLE_ROWS = [['자원 채취', ROLES.gathering], ['교신', ROLES.radio], ['자원 전달', ROLES.delivery]];
+const UPGRADE_ROWS = [['채취 속도', UPGRADES.speed], ['지상 속도', UPGRADES.groundSpeed], ['공중 속도', UPGRADES.flightSpeed],
+  ['직원 수', UPGRADES.workers], ['소원 수용량', UPGRADES.wishCapacity]];
+const DIFFICULTIES = ['쉬움', '보통', '어려움'];
+const START_TUTORIAL = [
+  '안녕하세요! 함께 소원을 이뤄 봐요.\n지도를 드래그하거나 WASD로 이동하고, 휠이나 두 손가락으로 확대하거나 축소할 수 있어요.',
+  '나무 옆 느낌표를 눌러 소원을 수락해 주세요. 채취 직원이 배치되어 있으면 필요한 재료를 자동으로 모아요.',
+  '소원은 9월까지 도착해요. 12월 25일까지 소원을 이루지 못하면 신뢰도가 떨어져요.\n신뢰도가 0이 되면 실패해요. {0}년 차 마지막 날까지 신뢰도를 지키면 클리어예요!'];
+const CONTACT_TUTORIAL = [
+  '새 지부가 열렸어요! 다른 지부의 자원이 필요하면 나무의 교신 명령을 누르고 해당 지부를 선택해 주세요. 교신과 자원 전달 직원도 배치해 주세요.',
+  '교신 화면에서 마우스를 드래그하면 여러 지부를 한 번에 선택할 수 있어요. 교신 가능한 직원 수만큼 먼저 선택된 지부부터 출발해요.',
+  '교신으로 요청받은 재료가 모두 준비되면 생산 지부 나무 옆에 배송 버튼이 나타나요. 버튼을 누르면 가까운 지부부터 배송해요.',
+  '배송 직원이 부족해도 남은 배송은 직원이 돌아오면 자동으로 출발해요. 새로 준비된 배송은 버튼을 다시 눌러 주세요.'];
+const UPGRADE_TUTORIAL = ['이곳에서 채취 속도, 지상 속도, 공중 속도, 직원 수와 소원 수용량을 골드로 업그레이드할 수 있어요.'];
+const GUIDE = [
+  '나무 옆의 빨간 ! 를 눌러 소원을 수락하세요.',
+  '채취 직원이 필요한 재료를 자동으로 모아요.',
+  '나무를 누르고 업그레이드를 골라 지부를 더 빠르게 만드세요. 골드가 필요해요.',
+  '다른 지부의 재료가 필요하면 나무의 교신 명령으로 요청하세요.',
+  '요청한 재료가 준비되면 생산 지부의 배송 버튼을 누르세요.',
+  '12월 25일까지 소원을 이루세요. 신뢰도를 지키며 {0}년을 버티면 클리어예요!'];
+const GUIDE_KEYS = '이동: 지도 드래그 또는 WASD  ·  확대: 휠 또는 두 손가락  ·  일시정지: Esc';
+
+// el('button.green', { onclick }, child, 'text') makes one HTML element.
+function el(name, options, ...children) {
+  const [tag, ...classes] = name.split('.');
+  const node = document.createElement(tag || 'div');
+  node.className = classes.join(' ');
+  if (tag === 'button') node.type = 'button';
+  Object.assign(node, options);
+  node.append(...children.filter(child => child !== null && child !== undefined));
+  return node;
+}
+const button = (text, style, onclick) => el(`button.${style}`, { onclick }, text);
+// These change the page only when something is different, so they are cheap to call in every frame.
+const write = (node, text) => { if (node.shown !== text) node.textContent = node.shown = text; };
+const show = (node, visible) => { if (node.hidden === visible) node.hidden = !visible; };
+const tidy = value => String(Math.round(value * 100) / 100);
+const icon = item => {
+  const i = ITEMS.indexOf(item);
+  return el('i.icon', { style: `background-position:${i % 6 * 20}% ${Math.floor(i / 6) * 100 / 3}%` });
+};
+
+export class Screens {
+  constructor(root, canvas, view) {
+    Object.assign(this, { root, canvas, view });
+    this.difficulty = 1;
+    this.keys = new Set();
+    this.loadFailed = false;
+    this.#buildHud();
+    this.#listen();
+    this.#resize();
+  }
+
+  // Shows the title screen in front of a new world.
+  open(world) {
+    this.#setWorld(world);
+    this.#title();
+    playMusic('title');
+  }
+
+  #setWorld(world) {
+    this.world = world;
+    this.selected = world.branches[0];
+    this.menu = null;            // null, tree, assign, contact or upgrade
+    this.page = 0;
+    this.speed = 1;
+    this.savedMonth = -1;
+    this.message = T('나무 옆 ! 로 의뢰 수락   ·   직원 배치에서 채취 인원을 늘리면 자동으로 일해요.');
+    this.resultShown = false;
+    this.drag = null;
+    this.listOpen = false;
+    this.windows.replaceChildren();
+    this.effects.replaceChildren();
+    this.tutorial = this.titleScreen = this.pausePanel = this.guide = this.options = null;
+    show(this.notice, false);
+    for (const label of this.labels) label.until = 0;
+    this.view.setWorld(world);
+    this.view.resetView(0);
+    world.on('changed', (branch, text, value) => this.#changed(branch, text, value));
+    world.on('gold', (branch, gold) => { this.#goldEffect(branch, gold); this.view.celebrate(branch); });
+    world.on('warning', months => this.#notify(months === 1 ? T('크리스마스까지 1개월 남았어요!') : F('크리스마스까지 {0}개월 남았어요!', months)));
+    this.dirty = true;
+  }
+
+  get waiting() { return this.titleScreen || this.tutorial || this.pausePanel || this.guide || this.options || this.resultShown; }
+
+  // Messages --------------------------------------------------------------
+
+  #changed(branch, text, value) {
+    this.message = value === undefined ? T(text) : F(text, T(value));
+    bell();
+    if (!branch && !text.startsWith('새 ') && this.menu !== 'contact') this.#notify(this.message);
+    this.dirty = true;
+  }
+  #notify(text) {
+    this.message = text;
+    this.notice.textContent = text;
+    this.noticeUntil = performance.now() + 4000;
+    show(this.notice, true);
+    this.dirty = true;
+  }
+  #branchError(branch, text) {
+    this.message = T(text);
+    const label = this.labels[branch.stage - 1];
+    write(label.bubble, this.message);
+    label.until = performance.now() + 5000;
+    this.dirty = true;
+  }
+  #goldEffect(branch, gold) {
+    if (this.waiting) return;
+    const node = el('.gold-effect', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `+${gold} G`);
+    node.branch = branch.stage - 1;
+    node.born = performance.now();
+    this.effects.append(node);
+  }
+
+  // Main screen -----------------------------------------------------------
+
+  #buildHud() {
+    const root = this.root;
+    this.labelLayer = el('.labels');
+    this.labels = [];
+    for (let i = 0; i < 6; i++) this.labels.push(this.#branchLabels(i));
+    this.menuPanel = el('.tree-menu');
+    this.labelLayer.append(this.menuPanel);
+    this.effects = el('.effects');
+    this.selection = el('.selection', { hidden: true });
+
+    this.status = el('.status');
+    this.speedButtons = [1, 2, 3].map(speed => button(speed + 'x', 'speed', () => {
+      this.speed = speed;
+      this.#notify(F('진행 속도 {0}배', speed));
+    }));
+    this.settingsButton = button('', 'dark', () => this.#settings());
+    this.pauseButton = button('', 'dark.pause', () => this.#pause());
+    this.pauseButton.append(el('i'), el('i'));
+    this.listButton = button('', 'red.list-button', () => { this.listOpen = !this.listOpen; this.dirty = true; });
+    this.header = el('header', {}, this.status, el('.tools', {}, this.listButton,
+      button('?', 'green.help', () => this.#guide()), this.settingsButton, ...this.speedButtons, this.pauseButton));
+
+    this.wishTitle = el('h2');
+    this.wishHint = el('p');
+    this.cards = el('.cards');
+    this.pageText = el('span.page');
+    this.pages = el('.pages', {}, button('◀', 'green', () => this.#turnPage(-1)), this.pageText, button('▶', 'green', () => this.#turnPage(1)));
+    this.sidebar = el('aside', {}, el('.wish-heading', {}, this.wishTitle, this.wishHint), this.cards, this.pages);
+
+    this.contactHint = el('.contact-hint');
+    this.contactCancel = button('', 'gray', () => this.close());
+    this.contactBar = el('.contact-bar', { hidden: true }, this.contactHint, this.contactCancel);
+    this.notice = el('.notice', { hidden: true });
+    this.notice.setAttribute('role', 'status');
+    this.vacationText = el('b');
+    this.vacationHint = el('p');
+    this.skipButton = button('', 'green', () => this.world.advanceVacation(this.world.vacationRemaining));
+    this.vacation = el('.vacation', { hidden: true }, el('div', {}, this.vacationText, this.vacationHint), this.skipButton);
+    this.modal = el('.modal-layer');
+    this.windows = el('.windows');
+    root.append(this.labelLayer, this.effects, this.selection, this.header, this.sidebar, this.contactBar,
+      this.vacation, this.modal, this.notice, this.windows);
+    // Buttons click, and the first click of all allows music.
+    document.addEventListener('pointerdown', allowSound, { capture: true });
+    document.addEventListener('keydown', allowSound, { capture: true });
+    root.addEventListener('click', event => { if (event.target.closest('button')) tap(); });
+  }
+
+  #branchLabels(i) {
+    const branch = () => this.world.branches[i];
+    const label = { until: 0 };
+    label.name = el('.branch-name');
+    label.staff = el('span');
+    label.wishes = el('span');
+    label.open = el('span.open', {}, el('i.person'), label.staff, el('i.star', {}, '★'), label.wishes);
+    label.lock = el('span');
+    label.title = el('button.branch-title', { onclick: () => this.select(branch()) }, label.open, label.lock);
+    label.mark = el('button.mark', { onclick: () => this.accept(branch()) });
+    label.send = el('button.send', { onclick: () => this.#dispatch(branch()) }, el('img', { src: 'assets/ui/send.webp', alt: '' }));
+    label.target = el('button.target', { onclick: () => this.select(branch()) });
+    label.target.addEventListener('pointerdown', event => this.#pointerDown(event));
+    label.radio = el('.radio', {}, el('i.person'), label.radioText = el('span'));
+    label.bubble = el('.bubble');
+    label.nodes = this.view.places[i].nodes.map(node => ({ ...node, plate: el('.plate') }));
+    this.labelLayer.append(...label.nodes.map(node => node.plate), label.name, label.title, label.mark, label.send, label.target, label.radio, label.bubble);
+    return label;
+  }
+
+  #updateLabels() {
+    const { world, view, menu, selected } = this;
+    const unit = this.unit, contact = menu === 'contact', open = menu === 'tree' || menu === 'assign';
+    // Labels shrink with the map, but stay readable.
+    const zoom = Math.min(1.35, Math.max(this.compact ? .8 : .62, 9.2 / view.zoom)), scale = unit * zoom;
+    const put = (node, x, y, size = 1) => {
+      const place = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%) scale(${(zoom * size).toFixed(3)})`;
+      if (node.place !== place) node.style.transform = node.place = place;
+    };
+    const menuHeight = open ? this.menuPanel.offsetHeight : 0;
+    // Keep the menu and the name above it below the top bar.
+    const menuBottom = open ? Math.max(view.home(selected.stage - 1, 4.3).y, this.header.offsetTop + this.header.offsetHeight + 70 * scale + menuHeight) : 0;
+    world.branches.forEach((branch, i) => {
+      const label = this.labels[i], home = view.home(i), top = view.home(i, 4.3);
+      const seen = !contact && !(open && branch !== selected);
+      const ready = branch.unlocked && world.readyDeliveries(branch) > 0;
+      const details = seen && branch.unlocked && view.zoom <= (this.compact ? 18.5 : 9.6);
+      for (const node of label.nodes) {
+        show(node.plate, details);
+        if (!details) continue;
+        write(node.plate, `${T(node.item)}  ${branch.stock(node.item)}/${world.storageFor(branch, node.item)}`);
+        const point = view.project(node.point);
+        put(node.plate, point.x, point.y + 24 * scale);
+      }
+      show(label.name, seen);
+      show(label.title, seen);
+      show(label.mark, seen && branch.waiting > 0);
+      show(label.send, seen && ready);
+      show(label.target, contact && branch.unlocked && branch !== selected);
+      show(label.radio, contact && branch === selected);
+      show(label.bubble, label.until > performance.now() && !contact);
+      if (seen) {
+        write(label.name, T(branch.name));
+        show(label.open, branch.unlocked);
+        show(label.lock, !branch.unlocked);
+        write(label.staff, `${branch.totalAssigned}/${branch.workers}`);
+        write(label.wishes, `${branch.acceptedCount}/${branch.wishCapacity}`);
+        write(label.lock, this.#unlockText(branch));
+        write(label.mark, '!  ' + branch.waiting);
+        const nameY = open && branch === selected ? menuBottom - menuHeight - 34 * scale : top.y - 20 * scale;
+        put(label.name, top.x, nameY);
+        put(label.title, home.x, home.y + 95 * scale);
+        put(label.mark, home.x + 163 * scale, home.y + 95 * scale);
+        put(label.send, top.x + 182 * scale, nameY);
+        if (!label.bubble.hidden) put(label.bubble, top.x, nameY - 62 * scale);
+      } else if (contact && branch.unlocked) {
+        const y = home.y + 40 * scale, size = this.compact ? .9 : 1 / zoom;
+        if (branch === selected) {
+          write(label.radioText, `${branch.active(ROLES.radio)}/${branch.assigned[ROLES.radio]}`);
+          put(label.radio, home.x, y, size);
+        } else {
+          write(label.target, `${T(branch.name)}  ${branch.totalAssigned}/${F('{0}명', branch.workers)}\n${T('소원')} ${branch.acceptedCount}/${branch.wishCapacity}`);
+          label.target.classList.toggle('chosen', !!this.drag?.chosen?.includes(branch));
+          put(label.target, home.x, y, size);
+        }
+      }
+    });
+    show(this.menuPanel, open);
+    if (open) {
+      const top = view.home(selected.stage - 1, 4.3), half = this.menuPanel.offsetWidth / 2 + 6;
+      const x = Math.min(view.width - half, Math.max(half, top.x));
+      this.menuPanel.style.transform = `translate(${x.toFixed(1)}px,${menuBottom.toFixed(1)}px) translate(-50%,-100%)`;
+    }
+    for (const node of [...this.effects.children]) {
+      const age = (performance.now() - node.born) / 1000;
+      if (age > 1.5) { node.remove(); continue; }
+      const point = view.home(node.branch, 6 + age * 1.1);
+      node.style.transform = `translate(${point.x}px,${point.y}px) translate(-50%,-50%)`;
+      node.style.opacity = Math.min(1, (1.5 - age) / .5);
+    }
+  }
+
+  #unlockText(branch) {
+    return branch.stage === 2 ? T('1년 차 6월에 자동 해금') : F('{0}년 차에 자동 해금', branch.stage);
+  }
+
+  #updateStatus() {
+    const { world } = this, { month, day } = world.date, two = value => String(value).padStart(2, '0');
+    write(this.status, `${F('{0}년', world.year)} ${two(month)}/${two(day)}      ◈  ${world.gold} G      ♥  ${world.trust}/5      ${T('소원')}  ${world.totalCompleted}/${world.totalMissions}`);
+    this.speedButtons.forEach((node, i) => node.classList.toggle('chosen', i + 1 === this.speed));
+    show(this.vacation, world.inVacation && !this.titleScreen);
+    if (world.inVacation) write(this.vacationText, F('{0}  {1}초', T(world.summerVacation ? '여름휴가' : '겨울휴가'), Math.ceil(world.vacationRemaining)));
+  }
+
+  // Redraws everything that only changes after an action.
+  #refresh() {
+    this.dirty = false;
+    const { world, menu } = this, contact = menu === 'contact';
+    this.view.contacting = contact ? this.selected : null;
+    this.root.classList.toggle('contacting', contact);
+    this.root.classList.toggle('list-open', this.listOpen);
+    write(this.settingsButton, T('설정'));
+    write(this.wishHint, T('의뢰를 눌러 이동한 뒤 나무 옆 ! 로 수락'));
+    write(this.contactHint, T('나무를 클릭하거나 드래그해 교신할 지부를 선택하세요'));
+    write(this.contactCancel, T('취소'));
+    write(this.vacationHint, T('업무는 쉬어요. 업그레이드와 직원 배치를 하기 좋은 시간이에요!'));
+    write(this.skipButton, T('휴가 스킵'));
+    this.pauseButton.ariaLabel = T('일시정지');
+    show(this.contactBar, contact);
+    this.#wishList();
+    this.#treeMenu();
+    this.modal.replaceChildren();
+    if (menu === 'upgrade') this.#upgradeWindow();
+    if (world.over && !this.resultShown && !this.titleScreen) this.#result();
+  }
+
+  #turnPage(step) {
+    this.page += step;
+    if (this.menu !== 'contact') this.close();
+    this.dirty = true;
+  }
+
+  #wishList() {
+    const { world } = this, wishes = [];
+    for (const accepted of [true, false])
+      for (const branch of world.branches)
+        for (const wish of branch.missions)
+          if (!wish.complete && wish.accepted === accepted) wishes.push({ branch, wish });
+    const pages = Math.max(1, Math.ceil(wishes.length / PAGE));
+    this.page = Math.min(pages - 1, Math.max(0, this.page));
+    write(this.wishTitle, wishes.length ? F('전체 지부 의뢰    {0}건', wishes.length) : T('새 의뢰를 기다리는 중이에요.'));
+    write(this.listButton, `${T('소원')} ${wishes.length}`);
+    write(this.pageText, `${this.page + 1} / ${pages}`);
+    show(this.pages, pages > 1);
+    const shown = wishes.slice(this.page * PAGE, this.page * PAGE + PAGE);
+    // A card under the mouse must not be replaced while the player clicks, so only changed cards are redrawn.
+    const signature = shown.map(({ branch, wish }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish.spec)]).join() + settings.language;
+    if (signature === this.shownWishes) return;
+    this.shownWishes = signature;
+    this.cards.replaceChildren(...shown.map(({ branch, wish }) => {
+      const status = (wish.extra ? T('추가') + ' · ' : '') + T(wish.accepted ? '진행 중' : '대기');
+      return el(`button.card.${branch.id}`, { onclick: () => this.#focus(branch) },
+        el('strong', {}, el('span', {}, T(branch.name)), el('span', {}, status), el('span', {}, `${world.reward(branch, wish.spec)} G`)),
+        el('p', {}, settings.language ? T(wish.spec.id) : wish.spec.text),
+        el('.needs', {}, ...groupItems(wish.spec.required).map(([item, amount]) => {
+          const have = branch.stock(item), maker = world.producers.get(item);
+          return el(`span.need${have >= amount ? '.done' : ''}`, {}, el(`b.${maker.id}`, {}, icon(item)), el('span', {}, T(item) + (amount > 1 ? ` ×${amount}` : '')));
+        })));
+    }));
+  }
+
+  #focus(branch) {
+    if (this.menu === 'contact') return;
+    this.close();
+    this.listOpen = false;
+    this.view.focusOn(branch.stage - 1);
+  }
+
+  #treeMenu() {
+    const { menu, selected: branch, menuPanel: panel } = this;
+    if (menu !== 'tree' && menu !== 'assign') return;
+    if (!branch.unlocked) {
+      panel.className = 'tree-menu paper';
+      panel.replaceChildren(el('b.locked', {}, this.#unlockText(branch)));
+    } else if (menu === 'tree') {
+      panel.className = 'tree-menu paper actions';
+      panel.replaceChildren(
+        button(T('업그레이드'), 'green', () => this.#setMenu('upgrade')),
+        button(T('직원 배치'), 'green', () => this.#setMenu('assign')),
+        button(T('교신 명령'), 'green', () => {
+          if (!this.world.branches.some(other => other !== branch && other.unlocked)) return this.#notify(T('다른 지부를 먼저 해금하세요.'));
+          this.listOpen = false;
+          this.view.showAll();
+          this.#setMenu('contact');
+        }));
+    } else {
+      panel.className = 'tree-menu paper staff';
+      const change = (role, step) => {
+        if (branch.assign(role, step)) this.dirty = true;
+        else this.#branchError(branch, step > 0 ? '배치할 수 있는 인원이 없어요.' : '이 업무에 배치된 직원이 없어요.');
+      };
+      panel.replaceChildren(
+        el('.row', {}, el('b', {}, `${T('직원 배치')}   ${branch.totalAssigned} / ${F('{0}명', branch.workers)}`), button(T('뒤로'), 'gray', () => this.#setMenu('tree'))),
+        ...ROLE_ROWS.map(([name, role]) => el('.row', {}, el('b', {}, T(name)), button('◀', 'green', () => change(role, -1)),
+          el('b.count', {}, F('{0}명', branch.assigned[role])), button('▶', 'green', () => change(role, 1)))));
+    }
+  }
+
+  #setMenu(menu) {
+    this.menu = menu;
+    this.dirty = true;
+  }
+
+  #upgradeWindow() {
+    const { world, selected: branch } = this;
+    const shade = el('.shade', { onclick: event => { if (event.target === shade) this.close(); } });
+    const buttons = UPGRADE_ROWS.map(([name, type]) => {
+      const cost = world.upgradeCost(branch, type), level = branch.level(type);
+      const unit = value => type === UPGRADES.speed ? F('{0}초', tidy(value)) : tidy(value);
+      const price = cost === null ? T('최대') : `${world.upgradeValues(branch, type).map(unit).join(' → ')}  /  ${cost}G`;
+      return button(`${T(name)} Lv.${level}\n${price}`, cost !== null && world.gold >= cost ? 'green' : 'gray', () => {
+        if (world.upgrade(branch, type)) this.dirty = true;
+        else this.#branchError(branch, '골드가 부족하거나 최고 단계예요.');
+      });
+    });
+    shade.append(el('.sheet.upgrades', {},
+      el('.heading', {}, el('h2', {}, `${T(branch.name)}   /   ${T('업그레이드')}`), el('b', {}, F('소지금 {0} G', world.gold)), button(T('닫기'), 'gray', () => this.close())),
+      el('p', {}, F('채취 {0}초 · 지상 {1} · 공중 {2} · 직원 {3}명', tidy(branch.harvestSeconds), tidy(branch.groundSpeed), tidy(branch.flightSpeed), branch.workers)),
+      el('.grid', {}, ...buttons), el('p.small', {}, this.message)));
+    this.modal.append(shade);
+    if (!this.tutorial && !load('seen.upgrade')) this.#showTutorial(UPGRADE_TUTORIAL, '업그레이드 안내', 'seen.upgrade');
+  }
+
+  // Player actions ----------------------------------------------------------
+
+  close() {
+    if (this.menu === 'contact') {
+      this.#endDrag(false);
+      this.view.restoreView();
+    }
+    this.menu = null;
+    this.dirty = true;
+  }
+  select(branch) {
+    if (this.menu === 'contact') {
+      const sent = this.world.request(this.selected, branch);
+      this.close();
+      if (!sent) this.#notify(T('필요한 자원이나 교신 가능한 직원을 확인하세요.'));
+    } else {
+      this.selected = branch;
+      this.menu = 'tree';
+    }
+    this.dirty = true;
+  }
+  accept(branch) {
+    this.close();
+    this.selected = branch;
+    if (!this.world.accept(branch)) this.#branchError(branch, '수락 가능한 소원 수가 가득 찼어요.');
+  }
+  #dispatch(branch) {
+    this.close();
+    const count = this.world.dispatchReadyDeliveries(branch);
+    if (count) this.#changed(branch, '배송 {0}건을 예약했어요.', String(count));
+  }
+
+  // Mouse, touch and keyboard -------------------------------------------------
+
+  #listen() {
+    const { canvas } = this;
+    this.pointers = new Map();
+    canvas.addEventListener('pointerdown', event => this.#pointerDown(event));
+    addEventListener('pointermove', event => this.#pointerMove(event));
+    addEventListener('pointerup', event => this.#pointerUp(event, true));
+    addEventListener('pointercancel', event => this.#pointerUp(event, false));
+    document.addEventListener('contextmenu', event => event.preventDefault());
+    addEventListener('wheel', event => {
+      if (this.waiting || this.menu === 'upgrade' || event.target.closest?.('aside')) return;
+      this.view.zoomBy(event.deltaY > 0 ? 1 / .88 : .88);
+    }, { passive: true });
+    addEventListener('resize', () => this.#resize());
+    addEventListener('keydown', event => {
+      if (event.code === 'Escape') this.#escape();
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) this.keys.add(event.code);
+    });
+    addEventListener('keyup', event => this.keys.delete(event.code));
+    addEventListener('blur', () => { this.keys.clear(); this.save(); });
+    addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.save();
+      pauseMusic(document.hidden);
+    });
+  }
+
+  #pointerDown(event) {
+    if (this.waiting || this.menu === 'upgrade') return;
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, button: event.button, moved: false, onMap: event.target === this.canvas });
+    if (this.pointers.size > 1) {
+      this.#endDrag(false);
+      for (const pointer of this.pointers.values()) pointer.moved = true;
+    }
+  }
+
+  #pointerMove(event) {
+    const pointer = this.pointers.get(event.pointerId);
+    if (!pointer) return;
+    const before = [...this.pointers.values()].map(p => ({ x: p.x, y: p.y }));
+    const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    if (!pointer.moved && Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) < 7) return;
+    if (!pointer.moved) {
+      pointer.moved = true;
+      if (this.menu === 'contact' && pointer.button === 0) this.drag = { x: pointer.startX, y: pointer.startY, order: [], chosen: [] };
+      else this.view.pan(pointer.x - pointer.startX - dx, pointer.y - pointer.startY - dy);
+    }
+    if (this.drag) return this.#moveDrag(pointer);
+    this.view.pan(dx / this.pointers.size, dy / this.pointers.size);
+    if (this.pointers.size === 2) {
+      const now = [...this.pointers.values()], gap = ([a, b]) => Math.hypot(a.x - b.x, a.y - b.y);
+      if (gap(now) > 10) this.view.zoomBy(gap(before) / gap(now));
+    }
+  }
+
+  #pointerUp(event, finished) {
+    const pointer = this.pointers.get(event.pointerId);
+    this.pointers.delete(event.pointerId);
+    if (!pointer) return;
+    if (this.drag) return this.#endDrag(finished);
+    if (!finished || pointer.moved || !pointer.onMap || pointer.button !== 0 || this.waiting) return;
+    const branch = this.world.branches[this.view.pick(event.clientX, event.clientY)];
+    if (branch && (this.menu !== 'contact' || (branch.unlocked && branch !== this.selected))) this.select(branch);
+    else this.close();
+  }
+
+  // In the contact view, dragging selects several branches. The first ones reached go first.
+  #moveDrag({ x, y }) {
+    const { drag, world, selected, view } = this;
+    const left = Math.min(x, drag.x), right = Math.max(x, drag.x), top = Math.min(y, drag.y), bottom = Math.max(y, drag.y);
+    Object.assign(this.selection.style, { left: left + 'px', top: top + 'px', width: right - left + 'px', height: bottom - top + 'px' });
+    show(this.selection, true);
+    const inside = branch => {
+      const point = view.home(branch.stage - 1, 1.5);
+      return branch !== selected && branch.unlocked && point.x >= left && point.x <= right && point.y >= top && point.y <= bottom &&
+        branch.items.some(item => world.missingForRequest(selected, item) > 0);
+    };
+    const away = branch => { const point = view.home(branch.stage - 1, 1.5); return Math.hypot(point.x - drag.x, point.y - drag.y); };
+    drag.order = drag.order.filter(inside);
+    for (const branch of world.branches.filter(inside).sort((a, b) => away(a) - away(b))) if (!drag.order.includes(branch)) drag.order.push(branch);
+    const free = Math.min(selected.assigned[ROLES.radio] - selected.active(ROLES.radio), selected.workers - selected.jobs.length);
+    drag.chosen = drag.order.slice(0, Math.max(0, free));
+  }
+
+  #endDrag(send) {
+    const { drag } = this;
+    if (!drag) return;
+    this.drag = null;
+    show(this.selection, false);
+    if (!send) return;
+    const sent = drag.chosen.filter(branch => this.world.request(this.selected, branch)).length;
+    this.close();
+    if (!sent) this.#notify(T('필요한 자원이나 교신 가능한 직원을 확인하세요.'));
+  }
+
+  #escape() {
+    if (this.guide) return this.#closeGuide();
+    if (this.options) return this.#closeSettings();
+    if (this.confirmation) return this.#closeConfirmation();
+    if (this.pausePanel) return this.#resume();
+    if (this.waiting) return;
+    if (this.menu) this.close();
+    else this.#pause();
+  }
+
+  #resize() {
+    const width = innerWidth, height = innerHeight, full = Math.min(width / 1920, height / 1080);
+    this.compact = full < .5;
+    this.unit = this.compact ? Math.max(full, Math.min(.55, width / 900, height / 700)) : full;
+    document.documentElement.style.fontSize = this.unit * 100 + 'px';
+    document.documentElement.classList.toggle('compact', this.compact);
+    this.view.resize(width, height, this.compact ? 0 : .34);
+    if (this.menu === 'contact') this.view.showAll();
+  }
+
+  // Every frame ----------------------------------------------------------------
+
+  frame(step) {
+    const { world } = this;
+    if (!this.waiting) {
+      if (world.inVacation) world.advanceVacation(step);
+      const deadline = world.advance(step * this.speed);
+      this.#autoSave();
+      if (deadline) {
+        this.close();
+        this.page = 0;
+        if (!world.over) this.#notify(F('크리스마스 마감! 실패 {0}건.', world.lastFailed) + ' ' + T(world.year === FINAL_YEAR ? '올해가 끝나면 클리어예요!' : '새 의뢰는 내년에 도착해요.'));
+      }
+      if (this.menu !== 'upgrade') this.#moveWithKeys(step);
+      if (!this.menu && !this.waiting && !world.over && world.branches[1].unlocked && !load('seen.contact'))
+        this.#showTutorial(CONTACT_TUTORIAL, '교신 안내', 'seen.contact');
+    }
+    // Workers also bring materials home without any message.
+    const stock = world.branches.reduce((sum, branch) => sum + branch.stockVersion, 0);
+    if (stock !== this.shownStock) { this.shownStock = stock; this.#wishList(); }
+    if (this.dirty) this.#refresh();
+    if (!this.notice.hidden && performance.now() > this.noticeUntil) show(this.notice, false);
+    if (this.titleScreen || this.resultShown) return;
+    this.#updateStatus();
+    this.#updateLabels();
+    this.view.render(this.waiting ? 0 : step);
+  }
+
+  #moveWithKeys(step) {
+    const down = (...codes) => (codes.some(code => this.keys.has(code)) ? 1 : 0);
+    const x = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), y = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown');
+    if (!x && !y) return;
+    const speed = this.view.height * 1.25 * step / Math.hypot(x, y);
+    this.view.pan(-x * speed, y * speed * Math.sqrt(1 / 3));
+  }
+
+  // Saved game -------------------------------------------------------------------
+
+  #autoSave() {
+    const month = this.world.year * 12 + this.world.date.month;
+    if (month === this.savedMonth && !this.world.over) return;
+    this.savedMonth = month;
+    this.save();
+  }
+  save() {
+    if (!this.world || this.titleScreen) return;
+    store('save', this.world.over ? null : this.world.capture());
+  }
+  #continue() {
+    let world;
+    try {
+      world = World.restore(load('save'));
+    } catch (error) {
+      // Keep the unreadable save for inspection and start again with a clean one.
+      console.error(error);
+      try { localStorage.setItem('santa-game.save.bad', localStorage.getItem('santa-game.save')); } catch { /* no storage */ }
+      store('save', null);
+      this.loadFailed = true;
+      this.#title();
+      return;
+    }
+    this.loadFailed = false;
+    this.#setWorld(world);
+    this.difficulty = world.difficulty;
+    playMusic('game');
+  }
+  #newGame() {
+    const start = () => {
+      store('save', null);
+      this.loadFailed = false;
+      this.#setWorld(new World(this.difficulty));
+      playMusic('game');
+      this.#showTutorial(START_TUTORIAL, '게임 안내');
+    };
+    if (!hasSave()) return start();
+    this.#confirm('새 게임을 시작하면 저장된 게임이 지워져요.', '새로 시작', start);
+  }
+
+  // Windows ------------------------------------------------------------------------
+
+  #window(style, ...children) {
+    const layer = el(`.window.${style}`, {}, ...children);
+    this.windows.append(layer);
+    return layer;
+  }
+
+  #title() {
+    this.titleScreen?.remove();
+    const languages = LANGUAGES.map((name, i) => button(name, i === settings.language ? 'green' : 'gray', () => this.#setLanguage(i)));
+    const levels = DIFFICULTIES.map((name, i) => button(T(name), i === this.difficulty ? 'green' : 'gray', () => {
+      this.difficulty = i;
+      levels.forEach((node, j) => { node.className = j === i ? 'green' : 'gray'; });
+    }));
+    const korean = settings.language === 0;
+    const start = el('button.start', { onclick: () => this.#newGame() }, korean ? el('img', { src: 'assets/ui/start-ko.webp', alt: T('게임 시작') }) : el('span', {}, T('게임 시작')));
+    this.titleScreen = this.#window('title', el('.picture'),
+      el('.languages', {}, ...languages),
+      el('.corner', {}, button(T('설정'), 'dark', () => this.#settings()), button(T('게임 방법'), 'green', () => this.#guide())),
+      el('.choices', {},
+        hasSave() ? button(T('이어하기'), 'green.continue', () => this.#continue())
+          : this.loadFailed ? el('.load-failed', {}, T('저장 파일을 불러올 수 없어요.')) : null,
+        el('.levels', {}, ...levels), start));
+  }
+
+  #setLanguage(language) {
+    settings.language = language;
+    keepSettings();
+    showLanguage();
+    this.message = '';
+    for (const label of this.labels) label.until = 0;
+    if (this.titleScreen) {
+      this.#title();
+      // Keep an open settings window in front of the new title screen.
+      if (this.options) this.windows.append(this.options);
+    }
+    if (this.pausePanel && !this.confirmation) this.#drawPause();
+    this.dirty = true;
+  }
+
+  #showTutorial(lines, heading, key) {
+    let step = 0;
+    const title = el('h2'), text = el('p');
+    const finish = () => {
+      if (key) store(key, true);
+      this.tutorial.remove();
+      this.tutorial = null;
+    };
+    const draw = () => {
+      title.textContent = `${T(heading)}  ${step + 1} / ${lines.length}`;
+      text.textContent = F(lines[step], FINAL_YEAR);
+    };
+    this.tutorial = this.#window('tutorial', el('.dialogue', {}, title, text, el('.row', {},
+      button(T('건너뛰기'), 'gray', finish),
+      button(T('다음 ▶'), 'green', () => { if (++step < lines.length) draw(); else finish(); }))),
+      el('img', { src: 'assets/people/guide.webp', alt: '' }));
+    draw();
+  }
+
+  #guide() {
+    if (this.guide || this.options || this.resultShown) return;
+    this.guide = this.#window('dim', el('.sheet.guide', {}, el('h1', {}, T('게임 방법')),
+      ...GUIDE.map((text, i) => el('.step', {}, el('b', {}, String(i + 1)), el('p', {}, F(text, FINAL_YEAR)))),
+      el('p.keys', {}, T(GUIDE_KEYS)), button(T('닫기'), 'green', () => this.#closeGuide())));
+  }
+  #closeGuide() {
+    this.guide.remove();
+    this.guide = null;
+  }
+
+  #settings() {
+    if (this.options || this.guide || this.resultShown) return;
+    const next = { ...settings };
+    const draw = () => {
+      const say = key => T(key, next.language);
+      const step = (name, amount) => { next[name] = Math.min(100, Math.max(0, next[name] + amount * 5)); };
+      const rows = [
+        ['언어', LANGUAGES[next.language], d => { next.language = (next.language + d + LANGUAGES.length) % LANGUAGES.length; }],
+        ['전체 음량', next.master + '%', d => step('master', d)],
+        ['효과음', next.effects + '%', d => step('effects', d)],
+        ['음소거', say(next.mute ? '켜짐' : '꺼짐'), () => { next.mute = !next.mute; }]];
+      const change = (action, d) => () => { action(d); applyVolume(next); draw(); };
+      sheet.replaceChildren(el('h1', {}, say('설정')),
+        ...rows.map(([name, value, action]) => el('.option', {}, el('b', {}, say(name)),
+          button('◀', 'green', change(action, -1)), el('span', {}, value), button('▶', 'green', change(action, 1)))),
+        el('.row', {}, button(say('취소'), 'gray', () => this.#closeSettings()), button(say('적용'), 'green', () => {
+          const { language, ...sound } = next;
+          Object.assign(settings, sound);
+          keepSettings();
+          if (language !== settings.language) this.#setLanguage(language);
+          this.#closeSettings();
+        })));
+    };
+    const sheet = el('.sheet.options');
+    this.options = this.#window('dim', sheet);
+    draw();
+  }
+  #closeSettings() {
+    applyVolume();
+    this.options.remove();
+    this.options = null;
+  }
+
+  #pause() {
+    if (this.waiting || this.world.over) return;
+    this.close();
+    this.save();
+    this.#drawPause();
+  }
+  #drawPause() {
+    const panel = this.#window('dim', el('.sheet.pause-menu', {}, el('h1', {}, T('일시정지')),
+      button(T('계속하기'), 'green', () => this.#resume()), button(T('설정'), 'green', () => this.#settings()),
+      button(T('게임 방법'), 'green', () => this.#guide()), button(T('나가기'), 'gray', () => {
+        this.#confirm('타이틀 화면으로 돌아갈까요? 진행 상황은 저장돼요.', '타이틀로 돌아가기', () => {
+          this.save();
+          this.open(new World());
+        });
+      })));
+    if (this.pausePanel) this.pausePanel.replaceWith(panel);
+    this.pausePanel = panel;
+  }
+  #resume() {
+    this.pausePanel.remove();
+    this.pausePanel = null;
+  }
+
+  #confirm(question, yes, action) {
+    if (this.confirmation) return;
+    this.confirmation = this.#window('dim', el('.sheet.question', {}, el('h2', {}, T(question)), el('.row', {},
+      button(T('취소'), 'gray', () => this.#closeConfirmation()),
+      button(T(yes), 'green', () => { this.#closeConfirmation(); action(); }))));
+  }
+  #closeConfirmation() {
+    this.confirmation.remove();
+    this.confirmation = null;
+  }
+
+  #result() {
+    const { world } = this;
+    this.resultShown = true;
+    this.save();
+    const layer = this.#window('result', el(`.picture.${world.cleared ? 'clear' : 'gameover'}`, { role: 'img', ariaLabel: T(world.cleared ? '게임 클리어!' : '게임 종료') }),
+      el('.row', {}, el('button.start', { onclick: () => this.open(new World()) }, el('span', {}, T('타이틀로 돌아가기'))),
+        el('button.start', { onclick: () => layer.append(this.#statistics()) }, el('span', {}, T('통계 보기')))));
+  }
+  #statistics() {
+    const { world } = this, line = (name, value) => el('.stat', {}, el('span', {}, name), el('b', {}, value));
+    const layer = el('.window.dim', {}, el('.sheet.statistics', {}, el('h1', {}, T('게임 통계')),
+      el('.grid', {},
+        line(T('도달 연도'), F('{0}년', world.year)), line(T('완료한 의뢰'), F('{0}건', world.lifetimeCompleted)),
+        line(T('실패한 의뢰'), F('{0}건', world.lifetimeFailed)), line(T('획득한 총 골드'), world.totalEarned.toLocaleString('en') + ' G'),
+        line(T('해금한 지부'), `${world.branches.filter(b => b.unlocked).length} / ${world.branches.length}`), line(T('남은 신뢰도'), `${world.trust} / 5`)),
+      el('h2', {}, T('지부별 완료 의뢰')),
+      el('.grid', {}, ...world.branches.map(branch => line(T(branch.name), F('{0}건', branch.lifetimeCompleted)))),
+      button(T('닫기'), 'green', () => layer.remove())));
+    return layer;
+  }
+}

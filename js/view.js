@@ -1,0 +1,503 @@
+// Draws the island map with three.js. It only shows the world; the rules live in world.js.
+// Unity counts z the other way round, so every z from the rules is negated here.
+import * as THREE from '../vendor/three.module.min.js';
+import * as data from './data.js';
+import { ROLES } from './world.js';
+
+export const ITEM_KEYS = ['herbs', 'pinecone', 'hide', 'snow', 'yam', 'ice', 'acorn', 'chestnut', 'pumpkin', 'maple', 'straw',
+  'fish', 'clams', 'pearl', 'salt', 'melon', 'lily', 'down', 'wood', 'water', 'sand', 'coconut', 'glass', 'cactus'];
+export const ITEMS = data.branches.flatMap(branch => branch.items.map(item => item.name));
+
+const RIGHT = new THREE.Vector3(Math.SQRT1_2, 0, Math.SQRT1_2);
+const BACK = new THREE.Vector3(-1, 1, 1).normalize();          // from the map towards the camera
+const UP = new THREE.Vector3().crossVectors(BACK, RIGHT);
+const NORTH = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2); // screen-up along the ground
+const SKY = new THREE.Vector3(0, 1, 0);
+const FACING = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(RIGHT, UP, BACK));
+const FLAT = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(RIGHT, NORTH, SKY));
+const PITCH = Math.sqrt(1 / 3);
+
+const color = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
+const WHITE = color(1, 1, 1), LOCKED = color(.46, .52, .62), ASLEEP = color(.18, .2, .24), DIM = color(.09, .11, .16);
+const NEEDED = color(1, .85, .45), CHOSEN = color(1.5, 1.4, .8);
+const HEART = new THREE.Color(0xf05c6e), STAR = new THREE.Color(0xffcd50);
+
+// The part of each picture that is not transparent, and the point that sits on the tree.
+const ISLANDS = {
+  winter1: {}, winter2: {},
+  autumn: { visible: [1, 1093 / 1747] },
+  summer: { visible: [1994 / 2048, 1827 / 2048] },
+  desert: { visible: [3811 / 4224, 1], pivot: [.57, .46], wide: true },
+  coast: { visible: [3196 / 4224, 1], pivot: [.663, .746], wide: true }
+};
+const CELEBRATION = 1.1, MARKS = 5;
+
+export class View {
+  constructor(canvas) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+    this.renderer.setClearColor(0x19465f);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 400);
+    this.camera.quaternion.copy(FACING);
+    this.focus = new THREE.Vector3();
+    this.zoom = 9.2;
+    this.side = .34;         // moves the map left to leave room for the wish list
+    this.width = this.height = 1;
+    this.saved = null;
+    this.contacting = null;
+    this.time = 0;
+    this.loader = new THREE.TextureLoader();
+    this.textures = new Map();
+    this.square = new THREE.PlaneGeometry(1, 1);
+    this.glow = this.#draw((x, y) => (1 - Math.hypot(x, y)) * 1.4);
+    this.heart = this.#draw((x, y) => {
+      x *= 1.25;
+      y = y * 1.25 + .12;
+      const a = x * x + y * y - 1;
+      return .5 + (x * x * y * y * y - a * a * a) * 12;
+    });
+    this.star = this.#draw((x, y) => {
+      const turn = Math.PI * .4, angle = ((Math.atan2(x, y) % turn) + turn) % turn - turn / 2;
+      return (.42 + .53 * Math.abs(angle) / (turn / 2) - Math.hypot(x, y)) * 14;
+    });
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8c9db8, 1.7));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    sun.position.set(.321, .766, .557);
+    this.scene.add(sun);
+    this.#ocean();
+    this.places = data.branches.map(spec => this.#island(spec));
+    this.ready = this.#trees();
+  }
+
+  texture(file) {
+    if (!this.textures.has(file)) {
+      const texture = this.loader.load('assets/' + file);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
+      this.textures.set(file, texture);
+    }
+    return this.textures.get(file);
+  }
+
+  // Small shapes are drawn here, so no extra picture files are needed.
+  #draw(alpha) {
+    const size = 64, canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext('2d'), image = context.createImageData(size, size);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const value = alpha((x + .5) / size * 2 - 1, 1 - (y + .5) / size * 2);
+        image.data.set([255, 255, 255, 255 * Math.min(1, Math.max(0, value))], (y * size + x) * 4);
+      }
+    context.putImageData(image, 0, 0);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  #picture(texture, order, parent = this.scene) {
+    const mesh = new THREE.Mesh(this.square, new THREE.MeshBasicMaterial({
+      map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide}));
+    mesh.renderOrder = order;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  #ocean() {
+    const base = new THREE.Mesh(this.square, new THREE.MeshBasicMaterial({ color: 0x19465f }));
+    base.quaternion.copy(FLAT);
+    base.position.y = -.99;
+    base.scale.set(400, 400, 1);
+    this.scene.add(base);
+    const sea = this.#picture(this.texture('islands/ocean.webp'), -20);
+    sea.quaternion.copy(FLAT);
+    sea.position.y = -.76;
+    this.#whenLoaded('islands/ocean.webp', image => sea.scale.set(250, 250 * image.height / image.width / PITCH, 1));
+  }
+
+  #whenLoaded(file, action) {
+    const texture = this.texture(file);
+    const check = () => {
+      const image = texture.image;
+      if (image?.width) action(image);
+      else setTimeout(check, 60);
+    };
+    check();
+  }
+
+  #disc(parent, x, y, z, radiusX, radiusZ, height, tint) {
+    this.round ??= new THREE.CylinderGeometry(1, 1, 1, 40);
+    const mesh = new THREE.Mesh(this.round, new THREE.MeshLambertMaterial({ color: tint }));
+    mesh.position.set(x, y + height / 2, z);
+    mesh.scale.set(radiusX, height, radiusZ);
+    mesh.userData.color = mesh.material.color.clone();
+    parent.add(mesh);
+    return mesh;
+  }
+
+  #island(spec) {
+    const place = { spec, home: new THREE.Vector3(spec.x, 0, -spec.z), nodes: [], crew: [], flyers: [], marks: [], party: CELEBRATION, parts: [] };
+    const root = place.root = new THREE.Group();
+    root.position.copy(place.home);
+    this.scene.add(root);
+
+    const { visible = [1, 1], pivot = [.5, .5], wide = false } = ISLANDS[spec.id];
+    const file = `islands/${spec.id}.webp`;
+    place.picture = this.#picture(this.texture(file), -10, root);
+    place.picture.quaternion.copy(FLAT);
+    place.picture.visible = false;
+    this.#whenLoaded(file, image => {
+      const aspect = image.height / image.width, scale = 1.6 / visible[0];
+      const width = 12.5 * scale;
+      const height = 12.5 * aspect * (wide ? scale / PITCH : 1.6 * (1223 / 2048 * 1.5) / (visible[1] * aspect));
+      place.picture.scale.set(width, height, 1);
+      place.picture.position.set(0, -.12, 0).addScaledVector(RIGHT, (.5 - pivot[0]) * width).addScaledVector(NORTH, (.5 - pivot[1]) * height);
+      place.picture.visible = true;
+    });
+    place.parts.push(this.#disc(root, 0, 0, 0, 1.65, 1.65, .07, 0xac7954), this.#disc(root, 0, .07, 0, 1.51, 1.51, .05, 0xd8ad77));
+
+    for (const item of spec.items) {
+      const spot = new THREE.Vector3().addScaledVector(RIGHT, item.offset[0]).addScaledVector(NORTH, item.offset[1]);
+      for (let j = 0; j < 4; j++) {
+        const t = .43 + j * .12;
+        place.parts.push(this.#disc(root, spot.x * t, -.018, spot.z * t, .21, .17, .036, 0xba906e));
+      }
+      const key = ITEM_KEYS[ITEMS.indexOf(item.name)], art = `items/${key}.webp`;
+      const mesh = this.#picture(this.texture(art), 0, root);
+      // These tiles have their ground edge on the right of the picture.
+      const sideways = ['coconut', 'glass', 'cactus'].includes(key);
+      mesh.quaternion.copy(FACING);
+      if (sideways) mesh.rotateZ(-Math.PI / 2);
+      mesh.visible = false;
+      this.#whenLoaded(art, image => {
+        const unit = 2.3 / Math.max(image.width, image.height);
+        mesh.scale.set(image.width * unit, image.height * unit * (key === 'acorn' ? 1.18 : 1), 1);
+        mesh.position.copy(spot).addScaledVector(UP, (sideways ? mesh.scale.x : mesh.scale.y) / 2);
+        mesh.position.y += .04;
+        mesh.visible = true;
+      });
+      place.nodes.push({ item: item.name, mesh, point: spot.clone().add(place.home) });
+    }
+    for (let i = 0; i < MARKS; i++) {
+      const mark = this.#picture(i % 2 ? this.star : this.heart, 10);
+      mark.quaternion.copy(FACING);
+      mark.visible = false;
+      place.marks.push(mark);
+    }
+    place.tree = new THREE.Group();
+    root.add(place.tree);
+    return place;
+  }
+
+  async #trees() {
+    const buffer = await (await fetch('assets/trees.bin')).arrayBuffer();
+    const models = data.trees.map(({ start, vertices, indices }) => {
+      const file = new DataView(buffer, start, vertices * 28);
+      const points = new Float32Array(vertices * 3), normals = new Float32Array(vertices * 3), colors = new Float32Array(vertices * 3);
+      const tint = new THREE.Color();
+      const write = (target, i, x, y, z) => {
+        // The models are turned 45 degrees in Unity.
+        target[i * 3] = (x + z) * Math.SQRT1_2;
+        target[i * 3 + 1] = y;
+        target[i * 3 + 2] = -(z - x) * Math.SQRT1_2;
+      };
+      for (let i = 0; i < vertices; i++) {
+        const at = n => file.getFloat32(i * 28 + n * 4, true);
+        write(points, i, at(0), at(1), at(2));
+        write(normals, i, at(3), at(4), at(5));
+        tint.setRGB(...[24, 25, 26].map(n => file.getUint8(i * 28 + n) / 255), THREE.SRGBColorSpace).toArray(colors, i * 3);
+      }
+      const order = new Uint16Array(buffer, start + vertices * 28, indices).slice();
+      for (let i = 0; i < indices; i += 3) [order[i + 1], order[i + 2]] = [order[i + 2], order[i + 1]];
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geometry.setIndex(new THREE.BufferAttribute(order, 1));
+      return geometry;
+    });
+    for (const place of this.places) {
+      place.treeMesh = new THREE.Mesh(models[place.spec.tree], new THREE.MeshLambertMaterial({ vertexColors: true }));
+      place.treeMesh.position.y = .12;
+      place.tree.add(place.treeMesh);
+    }
+  }
+
+  // Camera ---------------------------------------------------------------
+
+  resize(width, height, side) {
+    const before = this.usualZoom;
+    this.width = width;
+    this.height = height;
+    // Turning a phone keeps about the same part of the map visible.
+    this.zoom = Math.min(30, this.zoom * this.usualZoom / before);
+    this.side = side;
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setSize(width, height, false);
+    this.place();
+  }
+  get usualZoom() { return Math.max(9.2, 8.5 / this.aspect); }
+  get aspect() { return this.width / this.height; }
+  get pixels() { return this.height / (2 * this.zoom); }   // screen pixels for one unit of the map
+
+  resetView(index) {
+    this.saved = null;
+    this.zoom = this.usualZoom;
+    this.focusOn(index);
+  }
+  focusOn(index) {
+    this.focus.copy(this.places[index].home);
+    this.place();
+  }
+  zoomBy(factor) {
+    this.zoom = Math.min(30, Math.max(3.8, this.zoom * factor));
+    this.place();
+  }
+  pan(dx, dy) {   // pixels
+    this.focus.addScaledVector(RIGHT, -dx / this.pixels).addScaledVector(NORTH, dy / this.pixels / PITCH);
+    this.place();
+  }
+  place() {
+    const limit = (axis, most) => Math.min(most, Math.max(-most, this.focus.dot(axis)));
+    const x = limit(RIGHT, 44), y = limit(NORTH, 42);
+    this.focus.set(0, 0, 0).addScaledVector(RIGHT, x).addScaledVector(NORTH, y);
+    this.camera.position.copy(this.focus).addScaledVector(BACK, 120).addScaledVector(RIGHT, this.zoom * this.side);
+    Object.assign(this.camera, { top: this.zoom, bottom: -this.zoom, right: this.zoom * this.aspect, left: -this.zoom * this.aspect });
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    this.moved = true;
+  }
+
+  // Zooms out until every branch is visible.
+  showAll() {
+    this.saved ??= { focus: this.focus.clone(), zoom: this.zoom };
+    const xs = this.places.map(p => p.home.dot(RIGHT)), ys = this.places.map(p => p.home.dot(UP));
+    const middle = list => (Math.min(...list) + Math.max(...list)) / 2, half = list => (Math.max(...list) - Math.min(...list)) / 2;
+    this.zoom = Math.max(half(ys) + 12, (half(xs) + (this.side ? 12 : 7)) / this.aspect);
+    this.focus.set(0, 0, 0).addScaledVector(RIGHT, middle(xs) - this.zoom * this.side).addScaledVector(NORTH, middle(ys) / NORTH.dot(UP));
+    this.place();
+  }
+  restoreView() {
+    if (!this.saved) return;
+    this.focus.copy(this.saved.focus);
+    this.zoom = this.saved.zoom;
+    this.saved = null;
+    this.place();
+  }
+
+  // Where a point above a branch or a resource appears on the page.
+  project(point, height = 0) {
+    const x = point.x - this.camera.position.x, y = point.y + height - this.camera.position.y, z = point.z - this.camera.position.z;
+    return {
+      x: this.width / 2 + (x * RIGHT.x + z * RIGHT.z) * this.pixels,
+      y: this.height / 2 - (x * UP.x + y * UP.y + z * UP.z) * this.pixels
+    };
+  }
+  home(index, height) { return this.project(this.places[index].home, height); }
+
+  // The branch whose tree is under the cursor, or -1.
+  pick(x, y) {
+    let best = -1, nearest = 2.2 * this.pixels;
+    this.places.forEach((place, i) => {
+      const low = this.home(i, 1.9), high = this.home(i, 2.7);
+      const away = Math.hypot(x - low.x, y - Math.min(low.y, Math.max(high.y, y)));
+      if (away < nearest) { nearest = away; best = i; }
+    });
+    return best;
+  }
+
+  // World -----------------------------------------------------------------
+
+  setWorld(world) {
+    this.world = world;
+    this.contacting = null;
+    for (const place of this.places) {
+      for (const worker of [...place.crew, ...place.flyers]) {
+        this.scene.remove(worker.body, worker.shadow);
+        for (const mesh of [worker.person, worker.sleigh, worker.cargo, worker.shadow]) mesh.material.dispose();
+      }
+      place.crew = [];
+      place.flyers = [];
+      place.party = CELEBRATION;
+    }
+  }
+  celebrate(branch) {
+    const place = this.places[branch.stage - 1];
+    // When wishes finish close together, let the current celebration end first.
+    if (place.party >= CELEBRATION) place.party = 0;
+  }
+
+  #tints() {
+    const sender = this.contacting;
+    this.world.branches.forEach((branch, i) => {
+      const place = this.places[i], asleep = branch.unlocked ? WHITE : LOCKED;
+      place.picture.material.color.copy(asleep);
+      const target = sender && branch !== sender && branch.unlocked;
+      place.treeMesh?.material.color.copy(sender ? (target ? CHOSEN : DIM) : asleep);
+      for (const { item, mesh } of place.nodes)
+        mesh.material.color.copy(!sender ? asleep : target && this.world.missingForRequest(sender, item) > 0 ? NEEDED : ASLEEP);
+      for (const part of place.parts) {
+        part.material.color.copy(part.userData.color);
+        if (sender) part.material.color.multiplyScalar(.18);
+      }
+    });
+  }
+
+  #hire(place) {
+    const body = new THREE.Group();
+    body.position.copy(place.home);
+    this.scene.add(body);
+    const worker = { body, seed: Math.random(), step: 0, offset: new THREE.Vector3(), trip: null, last: 0, right: false };
+    worker.shadow = this.#picture(this.glow, -5);
+    worker.shadow.quaternion.copy(FLAT);
+    worker.person = this.#picture(this.texture(`people/santa${1 + Math.floor(Math.random() * 4)}.webp`), 0, body);
+    worker.sleigh = this.#picture(this.texture('people/sleigh.webp'), 1, body);
+    worker.sleigh.visible = false;
+    worker.cargo = this.#picture(this.texture('items/acorn.webp'), 4, body);
+    worker.cargo.visible = false;
+    worker.cargo.quaternion.copy(FACING);
+    worker.cargo.position.y = 1.75;
+    return worker;
+  }
+
+  #pose(worker, ground, height, stretch, lean) {
+    const flip = worker.right ? -1 : 1;
+    worker.body.position.copy(ground);
+    worker.body.position.y += height;
+    worker.body.scale.set(2 - stretch, stretch, 2 - stretch);
+    for (const [mesh, width, tall, drop] of [[worker.person, 1.08, 1.44, 0], [worker.sleigh, 1.5, 1.5, .42]]) {
+      mesh.quaternion.copy(FACING);
+      mesh.rotateZ(lean * Math.PI / 180);
+      mesh.position.set(0, .75, 0).addScaledVector(UP, -drop);
+      mesh.scale.set(width * flip, tall, 1);
+    }
+    // The shadow stays on the ground and becomes smaller as the worker rises.
+    const size = 1 - Math.min(.45, height * .6);
+    worker.shadow.position.copy(ground);
+    worker.shadow.position.y += .13;
+    worker.shadow.scale.set(1.05 * size, .75 * size, 1);
+    worker.shadow.material.color.setRGB(.1, .16, .28, THREE.SRGBColorSpace);
+    worker.shadow.material.opacity = .42 * size;
+  }
+
+  #show(worker, visible) {
+    worker.body.visible = worker.shadow.visible = visible;
+  }
+
+  #animateCrew(branch, place, step) {
+    const wanted = branch.unlocked ? branch.workers : 0;
+    while (place.crew.length < wanted) place.crew.push(this.#hire(place));
+    const radios = branch.jobs.filter(job => job.role === ROLES.radio), trips = branch.jobs.filter(job => job.role !== ROLES.radio);
+    for (const worker of place.crew) if (worker.trip && !trips.includes(worker.trip)) {
+      worker.trip = null;
+      worker.sleigh.visible = false;
+    }
+    for (const trip of trips) {
+      if (place.crew.some(worker => worker.trip === trip)) continue;
+      const free = place.crew.findLast(worker => !worker.trip);
+      if (!free) continue;
+      free.trip = trip;
+      free.last = trip.progress;
+      free.offset.copy(free.body.position).sub(this.#ground(trip.position));
+      free.offset.y = 0;
+      free.sleigh.visible = trip.role === ROLES.delivery;
+      free.person.renderOrder = free.sleigh.visible ? 2 : 0;
+      const art = `items/${ITEM_KEYS[ITEMS.indexOf(trip.item)]}.webp`;
+      free.cargo.material.map = this.texture(art);
+      this.#whenLoaded(art, image => {
+        const unit = .72 / Math.max(image.width, image.height);
+        free.cargo.scale.set(image.width * unit, image.height * unit, 1);
+      });
+    }
+    let talking = radios.length;
+    for (let i = place.crew.length - 1; i >= 0; i--) {
+      const worker = place.crew[i];
+      let visible = i < wanted;
+      // A worker who visits another branch is drawn below.
+      if (visible && !worker.trip && talking > 0) { talking--; visible = false; }
+      this.#show(worker, visible);
+      if (!visible) continue;
+      if (worker.trip) this.#travel(worker, step);
+      else this.#rest(worker, place, i, step);
+      const tint = this.contacting ? ASLEEP : WHITE;
+      worker.person.material.color.copy(tint);
+      worker.sleigh.material.color.copy(tint);
+    }
+    while (place.flyers.length < radios.length) place.flyers.push(this.#hire(place));
+    place.flyers.forEach((worker, i) => {
+      this.#show(worker, i < radios.length);
+      if (i >= radios.length) return;
+      const radio = radios[i], ground = this.#ground(radio.position);
+      const side = ground.clone().sub(worker.body.position).dot(RIGHT);
+      if (Math.abs(side) > .0001) worker.right = side > 0;
+      worker.sleigh.visible = true;
+      worker.person.renderOrder = 2;
+      worker.step += step * 4;
+      this.#pose(worker, ground, radio.height, 1, Math.sin(worker.step) * 3);
+    });
+  }
+
+  #ground(position) { return new THREE.Vector3(position.x, 0, -position.z); }
+
+  // Steps follow the distance walked, so workers stand still whenever the game waits.
+  #travel(worker, step) {
+    const { trip } = worker, moving = trip.progress !== worker.last;
+    worker.last = trip.progress;
+    worker.offset.multiplyScalar(Math.exp(-8 * step));
+    const ground = this.#ground(trip.position).add(worker.offset), travelled = ground.clone().sub(worker.body.position);
+    travelled.y = 0;
+    if (moving) worker.step += Math.min(trip.gathering ? 9 * step : travelled.length() * 4.2, 15 * step);
+    const side = travelled.dot(RIGHT);
+    if (Math.abs(side) > .0001) worker.right = side > 0;
+    const wave = Math.sin(worker.step + worker.seed * 6), hop = Math.abs(wave);
+    if (trip.role === ROLES.delivery) this.#pose(worker, ground, .4 + wave * .08, 1, wave * 3);
+    else if (trip.gathering) this.#pose(worker, ground, 0, .9 + hop * .16, 0);
+    else this.#pose(worker, ground, hop * .16, .93 + Math.min(1, hop * 2.5) * .09, wave * 6);
+    worker.cargo.visible = trip.carrying && !this.contacting;
+  }
+
+  #rest(worker, place, index, step) {
+    // Stand on both sides of the tree, slightly in front of it.
+    const pair = Math.floor(index / 2), distance = 2.25 + pair * .95;
+    const home = place.home.clone().addScaledVector(RIGHT, index % 2 ? distance : -distance).addScaledVector(NORTH, pair % 2 ? -1.15 : -.5);
+    worker.offset.copy(worker.body.position).sub(home);
+    worker.offset.y = 0;
+    worker.offset.multiplyScalar(Math.exp(-7 * step));
+    worker.cargo.visible = false;
+    worker.person.renderOrder = 0;
+    worker.right = index % 2 === 0;
+    const time = this.time + worker.seed * 40, sway = Math.sin(time * 1.7);
+    const pause = 5 + worker.seed * 4, moment = (time % pause) / .45, party = place.party / CELEBRATION;
+    let height = moment < 1 ? Math.sin(moment * Math.PI) * .22 : 0;
+    if (party < 1) height = Math.abs(Math.sin(party * Math.PI * 3 + worker.seed * .6)) * .55 * (1 - party);
+    this.#pose(worker, home.add(worker.offset), height, 1 + sway * .015, sway * 2.5);
+  }
+
+  #animateParty(place, step) {
+    place.party = Math.min(CELEBRATION, place.party + step);
+    const t = place.party / CELEBRATION, show = t < 1 && !this.contacting;
+    const bounce = show ? Math.sin(t * Math.PI * 4) * .09 * (1 - t) : 0;
+    place.tree.scale.set(1 - bounce * .6, 1 + bounce, 1 - bounce * .6);
+    place.marks.forEach((mark, i) => {
+      mark.visible = show;
+      if (!show) return;
+      const side = i - (MARKS - 1) / 2;
+      mark.position.copy(place.home).addScaledVector(RIGHT, side * (.55 + t * .45)).addScaledVector(BACK, 4);
+      mark.position.y += 2.4 + t * (2.2 + .5 * (i % 3));
+      mark.scale.setScalar(.62 * Math.min(1, t * 6));
+      mark.material.color.copy(i % 2 ? STAR : HEART);
+      mark.material.opacity = Math.min(1, (1 - t) * 2.5);
+    });
+  }
+
+  // step is the time that passed, or 0 while the game waits.
+  render(step) {
+    this.time += step;
+    this.#tints();
+    this.places.forEach((place, i) => {
+      this.#animateParty(place, step);
+      this.#animateCrew(this.world.branches[i], place, step);
+    });
+    this.renderer.render(this.scene, this.camera);
+  }
+}
