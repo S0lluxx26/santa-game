@@ -32,7 +32,7 @@ const ISLANDS = {
 };
 const CELEBRATION = 1.1, MARKS = 5;
 const ROUTE_STEP = 1.15, MOST_DOTS = 1500;
-const CLOUD = color(.93, .97, 1), CARGO = color(1, .86, .42), MESSAGE = color(.72, .95, 1);
+const CLOUD = color(.93, .97, 1), CARGO = color(1, .86, .42), MESSAGE = color(.72, .95, 1), AURORA = color(.45, 1, .72);
 
 export class View {
   constructor(canvas) {
@@ -76,6 +76,9 @@ export class View {
     this.ring.visible = false;
     this.chosen = null;      // the worker the player selected
     this.sent = null;        // the worker who gets the next direct order
+    this.flakes = this.#dots(12, .85);
+    this.seeds = Array.from({ length: 90 }, () => [Math.random(), Math.random(), Math.random()]);
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.ready = this.#trees();
   }
 
@@ -287,6 +290,40 @@ export class View {
     }
   }
   #branchAt(place) { return this.world.branches.findIndex(b => b.place.x === place.x && b.place.z === place.z); }
+
+  // Weather ---------------------------------------------------------------
+
+  #animateWeather() {
+    const mesh = this.flakes, { world, time } = this, matrix = new THREE.Matrix4(), spot = new THREE.Vector3(), size = new THREE.Vector3();
+    mesh.count = 0;
+    mesh.visible = !this.contacting;
+    if (!mesh.visible) return;
+    const put = (big, tint) => {
+      mesh.setMatrixAt(mesh.count, matrix.compose(spot, FACING, size.setScalar(big)));
+      mesh.setColorAt(mesh.count++, tint);
+    };
+    for (const [i, place] of this.places.entries()) {
+      const branch = world.branches[i], storm = world.eventAt(branch, 'storm'), festival = world.eventAt(branch, 'festival');
+      if (!storm && !festival && !world.eventAt(branch, 'aurora')) continue;
+      this.seeds.forEach(([a, b, c], n) => {
+        if (!storm && n > 44) return;
+        const t = (time * (storm ? .55 : .16) + c) % 1, height = storm ? (1 - t) * 6 : t * 5;
+        spot.copy(place.home).addScaledVector(RIGHT, (a - .5) * 14 + (storm ? (.5 - t) * 6 : Math.sin(time + n) * .3)).addScaledVector(NORTH, (b - .5) * 10).addScaledVector(BACK, 8);
+        spot.y += height;
+        put(storm ? .26 : .3 * Math.sin(t * Math.PI), storm ? WHITE : festival ? (n % 2 ? CARGO : HEART) : AURORA);
+      });
+    }
+    // Light snow everywhere in winter.
+    if (!this.calm && [11, 12, 1, 2].includes(world.date.month))
+      this.seeds.forEach(([a, b, c], n) => {
+        const t = (time * (.05 + c * .04) + b) % 1;
+        spot.copy(this.focus).addScaledVector(RIGHT, (a * 2 - 1) * this.zoom * this.aspect + this.zoom * this.side + Math.sin(time * .6 + n) * .3)
+          .addScaledVector(UP, (1 - t * 2) * this.zoom * 1.05).addScaledVector(BACK, 30);
+        put(this.zoom * (.012 + c * .014), WHITE);
+      });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
 
   // Camera ---------------------------------------------------------------
 
@@ -594,6 +631,7 @@ export class View {
     this.time += step;
     this.#tints();
     this.#animateRoutes();
+    this.#animateWeather();
     this.places.forEach((place, i) => {
       this.#animateParty(place, step);
       this.#animateCrew(this.world.branches[i], place, step);

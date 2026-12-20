@@ -1,5 +1,6 @@
 // Language, sound and saved games. Everything is kept in this browser only.
 import { texts } from './data.js';
+import { lines } from './texts.js';
 
 const PREFIX = 'santa-game.';
 export const LANGUAGES = ['한국어', '简体中文', '日本語', 'English', 'Tiếng Việt'];
@@ -155,6 +156,8 @@ export function T(key, language = settings.language) {
   const row = language && (WEB_TEXTS[key] ?? texts[key]);
   return row ? row[language - 1] : key;
 }
+// Texts of the web version by name, for example S('combo', 3, 20).
+export const S = (name, ...values) => lines[name][settings.language].replace(/\{(\d)\}/g, (_, i) => values[i]);
 export const F = (key, ...values) => T(key).replace(/\{(\d)\}/g, (_, i) => values[i]);
 export const showLanguage = () => { document.documentElement.lang = CODES[settings.language]; };
 
@@ -212,3 +215,8 @@ export function beep(frequency, seconds) {
 }
 export const tap = () => beep(740, .065);
 export const bell = () => beep(988, .23);
+// Short melodies: each note is [tone, start in seconds].
+const melody = (notes, length) => notes.forEach(([tone, at]) => setTimeout(() => beep(tone, length), at * 1000));
+export const cheer = combo => melody([[523, 0], [659, .08], [784, .16]].map(([tone, at]) => [tone * 2 ** (Math.min(12, combo - 1) / 12), at]), .3);
+export const fanfare = () => melody([[523, 0], [659, .14], [784, .28], [1047, .42], [784, .6], [1047, .74]], .45);
+export const gust = () => melody([[220, 0], [185, .16], [147, .32]], .5);

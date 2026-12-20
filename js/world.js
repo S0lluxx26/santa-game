@@ -1,9 +1,15 @@
 // The game rules. They follow PrototypeWorld.cs in the Unity project step by step,
 // and saved games use the same format.
 import * as data from './data.js';
-import { levels, costs, rules } from './balance.js';
+import { levels, costs, rules, modes, wishRate, cards, perksOf, events as eventKinds, streak as chain } from './balance.js';
 
 export const FINAL_YEAR = 8;
+// The same start number always gives the same game. state() lets a saved game go on exactly.
+export function seeded(state) {
+  const next = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+  next.state = () => state;
+  return next;
+}
 // The order matters: saved games store the staff of each role in this order.
 export const ROLES = { radio: 0, delivery: 1, gathering: 2 };
 export const UPGRADES = { speed: 0, storage: 1, workers: 2, groundSpeed: 4, flightSpeed: 5, wishCapacity: 6 };
@@ -132,15 +138,16 @@ export class Branch {
     this.stockVersion = 0;
     this.lifetimeCompleted = 0;
     this.nextNode = 0;
+    this.perks = perksOf([]);
   }
   level(type) { return this.upgrades[type]; }
   #stats(type) { return levels[this.upgrades[type]]; }
-  get workers() { return this.#stats(UPGRADES.workers).workers; }
+  get workers() { return this.#stats(UPGRADES.workers).workers + this.perks.workers; }
   get storage() { return this.#stats(UPGRADES.storage).storage; }
-  get harvestSeconds() { return this.#stats(UPGRADES.speed).harvestSeconds; }
-  get groundSpeed() { return this.#stats(UPGRADES.groundSpeed).groundSpeed || 3; }
-  get flightSpeed() { return this.#stats(UPGRADES.flightSpeed).flightSpeed || 9; }
-  get wishCapacity() { return this.#stats(UPGRADES.wishCapacity).wishCapacity || 1; }
+  get harvestSeconds() { return this.#stats(UPGRADES.speed).harvestSeconds * this.perks.gather; }
+  get groundSpeed() { return (this.#stats(UPGRADES.groundSpeed).groundSpeed || 3) * this.perks.ground; }
+  get flightSpeed() { return (this.#stats(UPGRADES.flightSpeed).flightSpeed || 9) * this.perks.flight; }
+  get wishCapacity() { return (this.#stats(UPGRADES.wishCapacity).wishCapacity || 1) + this.perks.wishCapacity; }
   get totalAssigned() { return this.assigned[0] + this.assigned[1] + this.assigned[2]; }
   get completed() { return count(this.missions, w => w.complete); }
   get acceptedCount() { return count(this.missions, w => w.accepted && !w.complete); }
@@ -176,6 +183,10 @@ export class Branch {
   active(role) { return count(this.jobs, job => job.role === role && !job.byHand); }
   get free() { return this.workers - this.jobs.length; }
   available(role) { return this.jobs.length < this.workers && this.assigned[role] - this.active(role) > 0; }
+  // New workers start where the fewest people work.
+  fillJobs() {
+    while (this.totalAssigned < this.workers) this.assigned[[2, 1, 0].sort((a, b) => this.assigned[a] - this.assigned[b])[0]]++;
+  }
   start(job, byHand = false) {
     if (byHand ? this.free <= 0 : !this.available(job.role)) return false;
     job.byHand = byHand;
@@ -195,11 +206,26 @@ const priceOf = branch => data.prices[branch.stage - 1];
 const missionCount = year => data.years.filter(([y]) => y <= year).sort((a, b) => b[0] - a[0])[0][1];
 
 export class World {
-  #listeners = { changed: [], gold: [], warning: [] };
+  #listeners = { changed: [], gold: [], warning: [], weather: [], streak: [] };
 
   // random() returns a number from 0 up to 1.
-  constructor(difficulty = DIFFICULTY.normal, random = Math.random) {
+  constructor(difficulty = DIFFICULTY.normal, random = Math.random, mode = 'story') {
     this.random = random;
+    this.mode = mode;
+    this.day = 0;                  // the date of a daily challenge
+    this.finalYear = modes[mode].years;
+    this.picked = [];              // gift cards
+    this.perks = perksOf([]);
+    this.cardOffer = null;         // the game waits while the player chooses
+    this.events = [];              // this year's weather: { kind, branch, from, to, told }
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.lastDone = -Infinity;
+    this.perfectYears = 0;
+    this.bonusDone = 0;
+    this.yearDone = [];            // ids of the wishes finished this year
+    this.yearEarned = 0;
+    this.report = null;            // what happened up to the last Christmas
     this.branches = data.branches.map((spec, i) => new Branch(spec, i + 1));
     this.producers = new Map();
     for (const branch of this.branches) for (const item of branch.items) this.producers.set(item, branch);
@@ -241,11 +267,11 @@ export class World {
     this.nextUnlock = this.yearSeconds * 151 / 365;
   }
 
-  get endTime() { return FINAL_YEAR * this.yearSeconds; }
+  get endTime() { return this.finalYear * this.yearSeconds; }
   get cleared() { return this.trust > 0 && this.elapsed >= this.endTime; }
   get over() { return this.trust === 0 || this.cleared; }
   get inVacation() { return this.vacationRemaining > 0; }
-  get year() { return this.cleared ? FINAL_YEAR : Math.trunc(this.elapsed / this.yearSeconds) + 1; }
+  get year() { return this.cleared ? this.finalYear : Math.trunc(this.elapsed / this.yearSeconds) + 1; }
   get dayOfYear() {
     return this.cleared ? 364 : Math.min(364, Math.trunc(this.elapsed % this.yearSeconds * 365 / this.yearSeconds));
   }
@@ -257,6 +283,63 @@ export class World {
   get totalCompleted() { return this.branches.reduce((n, b) => n + b.completed, 0); }
   get lifetimeCompleted() { return this.branches.reduce((n, b) => n + b.lifetimeCompleted, 0); }
 
+  get now() { return this.workTime ?? this.elapsed; }
+  // 1 to 3 stars for winning, 0 for losing.
+  get stars() { return !this.cleared ? 0 : this.lifetimeFailed === 0 ? 3 : this.lifetimeFailed <= this.finalYear / 2 ? 2 : 1; }
+  get score() { return this.totalEarned + this.perfectYears * 100 + this.bestStreak * 20 + (this.cleared ? this.trust * 100 : 0); }
+
+  // Gift cards and weather ----------------------------------------------------
+
+  #offerCards() {
+    const left = Object.keys(cards).filter(id => !this.picked.includes(id) && (id !== 'heart' || this.trust <= 3));
+    this.cardOffer = [];
+    while (this.cardOffer.length < 3 && left.length) this.cardOffer.push(left.splice(Math.floor(this.random() * left.length), 1)[0]);
+  }
+  pickCard(id) {
+    if (!this.cardOffer?.includes(id)) return false;
+    this.cardOffer = null;
+    if (id === 'heart') this.trust = Math.min(MOST_TRUST, this.trust + 2);
+    this.picked.push(id);
+    this.#usePerks();
+    for (const branch of this.branches) if (rules.autoAssign) branch.fillJobs();
+    return true;
+  }
+  #usePerks() {
+    this.perks = perksOf(this.picked);
+    for (const branch of this.branches) branch.perks = this.perks;
+  }
+
+  #planEvents() {
+    this.events = [];
+    const places = this.branches.filter(b => b.unlocked).map(b => b.stage - 1), kinds = Object.keys(eventKinds);
+    const amount = this.rotation === 0 ? 0 : this.rotation < this.finalYear / 2 ? 1 : 2, day = this.yearSeconds / 365;
+    for (let i = 0; i < amount; i++) {
+      const kind = kinds.splice(Math.floor(this.random() * kinds.length), 1)[0];
+      const branch = places[Math.floor(this.random() * places.length)];
+      const from = this.rotation * this.yearSeconds + (45 + i * 130 + Math.floor(this.random() * 60)) * day;
+      this.events.push({ kind, branch, from, to: from + eventKinds[kind].days * day, told: 0 });
+    }
+  }
+  eventAt(branch, kind) {
+    return this.events.some(e => e.kind === kind && e.branch === branch.stage - 1 && this.now >= e.from && this.now < e.to);
+  }
+  #tellEvents() {
+    for (const e of this.events) {
+      const step = this.elapsed >= e.to ? 3 : this.elapsed >= e.from ? 2 : this.elapsed >= e.from - 30 * this.yearSeconds / 365 ? 1 : 0;
+      if (step <= e.told) continue;
+      e.told = step;
+      this.#emit('weather', e, step);
+    }
+  }
+  #flight(from, to) {
+    const slow = !this.perks.calm && (this.eventAt(from, 'storm') || this.eventAt(to, 'storm'));
+    return from.flightSpeed * (slow ? eventKinds.storm.speed : 1);
+  }
+  // Days left to continue the current combo.
+  get streakLeft() {
+    return this.streak ? Math.max(0, chain.days * this.perks.streakTime - (this.now - this.lastDone) * 365 / this.yearSeconds) : 0;
+  }
+
   #canIssueAt(time) { return time % this.yearSeconds < WISH_CUTOFF_DAY * this.yearSeconds / 365; }
   #playable(branch) { return !this.over && branch?.unlocked; }
 
@@ -267,7 +350,7 @@ export class World {
   // Handles arrivals, new years and deadlines in the order they happen.
   // Returns true when a Christmas deadline passed or the game was won.
   advance(seconds) {
-    if (this.over || this.inVacation || !(seconds > 0)) return false;
+    if (this.over || this.inVacation || this.cardOffer || !(seconds > 0)) return false;
     const before = this.elapsed, year = this.yearSeconds;
     const target = Math.min(this.nextVacation, this.endTime, this.elapsed + seconds);
     let resolved = false;
@@ -281,7 +364,7 @@ export class World {
         branch.unlocked = true;
         this.newlyUnlocked = branch;
         this.nextUnlock = this.nextUnlockIndex >= this.branches.length ? Infinity
-          : this.nextUnlockIndex === 2 ? 2 * year : this.nextUnlock + year;
+          : this.nextUnlockIndex === 2 ? (modes[this.mode].quick ? 1 : 2) * year : this.nextUnlock + year;
         this.#emit('changed', branch, '{0}이(가) 열렸어요.', branch.name);
         continue;
       }
@@ -290,6 +373,8 @@ export class World {
         this.elapsed = newYear;
         this.yearPending = false;
         this.#assignYear();
+        // The game stops here until the player has chosen.
+        if (this.cardOffer) { seconds = 0; break; }
         continue;
       }
       if (this.nextArrival <= target && this.nextArrival < deadline && this.nextArrival < newYear) {
@@ -310,17 +395,22 @@ export class World {
       this.lifetimeFailed += this.lastFailed;
       this.lastTrustGain = this.lastFailed ? 0 : Math.min(MOST_TRUST - this.trust, rules.trustForPerfectYear);
       this.trust = Math.max(0, this.trust - this.lastFailed) + this.lastTrustGain;
+      if (!this.lastFailed) this.perfectYears++;
+      this.report = { year: this.rotation + 1, done: this.yearDone, failed: this.lastFailed, trust: this.lastTrustGain - this.lastFailed, gold: this.totalEarned - this.yearEarned };
+      this.yearDone = [];
+      this.yearEarned = this.totalEarned;
       resolved = true;
       this.nextArrival = Infinity;
-      if (!this.over && this.deadlinesProcessed < FINAL_YEAR) {
+      if (!this.over && this.deadlinesProcessed < this.finalYear) {
         this.rotation++;
         this.yearPending = true;
       }
     }
-    if (!this.over) {
+    if (!this.over && !this.cardOffer) {
       this.#work(target - this.elapsed);
       this.elapsed = target;
     }
+    this.#tellEvents();
     if (!this.over && this.elapsed >= this.nextVacation) {
       this.summerVacation = this.nextVacationIsSummer;
       this.vacationRemaining = 30;
@@ -328,7 +418,7 @@ export class World {
       this.nextVacation = this.nextVacationIsSummer ? start + year : start + year * 181 / 365;
       this.nextVacationIsSummer = !this.nextVacationIsSummer;
     }
-    const last = Math.min(FINAL_YEAR - 1, Math.trunc(this.elapsed / year));
+    const last = Math.min(this.finalYear - 1, Math.trunc(this.elapsed / year));
     for (let y = Math.max(0, Math.trunc(before / year)); y <= last; y++)
       for (const [day, months] of WARNINGS) {
         const at = (y * 365 + day) * year / 365;
@@ -340,8 +430,10 @@ export class World {
   #assignYear() {
     for (const branch of this.branches) branch.missions = [];
     this.deferredWishes = 0;
-    let total = missionCount(this.rotation + 1);
-    if (this.difficulty === DIFFICULTY.easy && total > 0) total = Math.max(1, Math.floor(total * .75 + .5));
+    if (rules.events) this.#planEvents();
+    if (rules.cards && this.rotation > 0) this.#offerCards();
+    let total = rules.cards ? Math.round(modes[this.mode].wishes[this.rotation] * wishRate[this.difficulty]) : missionCount(this.rotation + 1);
+    if (!rules.cards && this.difficulty === DIFFICULTY.easy && total > 0) total = Math.max(1, Math.floor(total * .75 + .5));
     this.arrivalsRemaining = Math.max(0, total - 1);
     this.extraArrivals = Math.min(3, this.arrivalsRemaining);
     this.arrivalInterval = total > 0 ? WISH_CUTOFF_DAY * this.yearSeconds / (365 * total) : 0;
@@ -417,6 +509,14 @@ export class World {
       this.wishVersion++;
       this.#complete(branch);
     } while (!alone && branch.offered && !(rules.bonusByChoice && branch.offered.extra) && branch.acceptedCount < branch.wishCapacity);
+    return true;
+  }
+
+  acceptOne(branch, wish) {
+    if (!this.#playable(branch) || wish.accepted || !branch.missions.includes(wish) || branch.acceptedCount >= branch.wishCapacity) return false;
+    wish.accepted = true;
+    this.wishVersion++;
+    this.#complete(branch);
     return true;
   }
 
@@ -496,6 +596,29 @@ export class World {
     return '';
   }
 
+  // Brings everything that is ready for this branch. Returns how many deliveries leave or wait for a courier.
+  bringAll(branch) {
+    let sent = 0;
+    for (const source of this.branches)
+      for (const signal of this.#deliveriesTo(source, branch)) {
+        if (this.sendByHand(source, branch) !== '' && !this.deliveryQueue.includes(signal)) this.#queueDelivery(signal);
+        sent++;
+      }
+    return sent;
+  }
+  canBring(branch) {
+    return this.branches.some(source => source !== branch && this.#openSignals(source).some(s => s.requester === branch && this.#readyForDelivery(s)));
+  }
+
+  // Asks every branch that can help, as far as there are free workers. Returns how many left.
+  askAll(branch) {
+    let sent = 0;
+    for (const target of this.branches)
+      if (this.taskAt(branch, target)?.kind === 'request' && this.sendByHand(branch, target) === '') sent++;
+    return sent;
+  }
+  canAsk(branch) { return this.branches.some(target => this.taskAt(branch, target)?.kind === 'request'); }
+
   #startQueuedDeliveries() {
     for (const signal of [...this.deliveryQueue]) {
       const batch = this.orders.filter(o => o.signal === signal && o.queued);
@@ -510,7 +633,7 @@ export class World {
   #startDelivery(batch, byHand = false) {
     const { source, destination, item } = batch[0];
     // Without a flight upgrade setting, couriers would fly at 7; every level has one.
-    const trip = new Trip(source, ROLES.delivery, item, destination.place, 0, source.flightSpeed,
+    const trip = new Trip(source, ROLES.delivery, item, destination.place, 0, this.#flight(source, destination),
       () => { for (const order of batch) this.#deposit(order, order.destination, order.origin); });
     if (!source.start(trip, byHand)) return false;
     for (const order of batch) Object.assign(order, { queued: false, inTransit: true, trip, byHand });
@@ -541,7 +664,7 @@ export class World {
     const needed = source.items.flatMap(item => Array(this.missingForRequest(destination, item)).fill(item));
     if (!needed.length) return false;
     const signal = { requester: destination, supplier: source, item: needed[0], amount: needed.length, received: false };
-    if (!destination.start(new RadioTrip(signal, destination.flightSpeed), byHand)) return false;
+    if (!destination.start(new RadioTrip(signal, this.#flight(destination, source)), byHand)) return false;
     for (const item of needed) this.orders.push({ source, destination, item, signal, origin: 0 });
     this.#emit('changed', destination, '{0}에 필요한 자원을 요청했어요.', source.name);
     return true;
@@ -580,6 +703,8 @@ export class World {
           else i++;
         }
       seconds -= step;
+      // The reindeer looks for ready deliveries every eight seconds.
+      if (this.perks.autoSend && Math.floor(this.workTime / 8) !== Math.floor((this.workTime - step) / 8)) for (const branch of this.branches) if (branch.unlocked) this.dispatchReadyDeliveries(branch);
       this.#startQueuedDeliveries();
       for (const o of [...this.orders]) {
         if (!o.signal?.received || o.collecting || o.inTransit || o.queued) continue;
@@ -595,7 +720,8 @@ export class World {
 
   #startGather(order) {
     const { source, item } = order;
-    const trip = new Trip(source, ROLES.gathering, item, source.nodePlace(item), source.harvestSeconds, source.groundSpeed,
+    const trip = new Trip(source, ROLES.gathering, item, source.nodePlace(item),
+      source.harvestSeconds * (this.eventAt(source, 'aurora') ? eventKinds.aurora.time : 1), source.groundSpeed / (this.eventAt(source, 'aurora') ? .7 : 1),
       () => this.#deposit(order, source, source.stage));
     if (!source.start(trip, order.byHand)) return false;
     order.collecting = true;
@@ -613,13 +739,16 @@ export class World {
 
   // Returns null at the highest level.
   upgradeCost(branch, type) {
-    return costs[UPGRADE_KEYS[type]][branch.level(type)] ?? null;
+    const cost = costs[UPGRADE_KEYS[type]][branch.level(type)];
+    return cost === undefined ? null : Math.round(cost * this.perks.price);
   }
 
   // Only valid while upgradeCost returns a price.
   upgradeValues(branch, type) {
     const key = UPGRADE_KEYS[type], level = branch.level(type);
-    return [levels[level][key], levels[level + 1][key]];
+    const { workers, wishCapacity, flight, ground, gather } = this.perks;
+    const real = { workers: v => v + workers, wishCapacity: v => v + wishCapacity, flightSpeed: v => v * flight, groundSpeed: v => v * ground, harvestSeconds: v => v * gather }[key];
+    return [levels[level][key], levels[level + 1][key]].map(real ?? (v => v));
   }
 
   upgrade(branch, type) {
@@ -627,19 +756,20 @@ export class World {
     if (!this.#playable(branch) || cost === null || this.gold < cost) return false;
     this.gold -= cost;
     branch.upgrades[type]++;
+    if (rules.autoAssign) branch.fillJobs();
     return true;
   }
 
   // Missing items are priced at the branch that can make them.
   reward(branch, wish) {
-    const mission = wish.spec, times = wish.extra ? rules.bonusPay : 1;
-    if (mission.id in data.rewards) return data.rewards[mission.id] * times;
+    const mission = wish.spec, times = (wish.extra ? rules.bonusPay + this.perks.bonusPay : 1) * this.perks.gold * (this.eventAt(branch, 'festival') ? eventKinds.festival.pay : 1);
+    if (mission.id in data.rewards) return Math.round(data.rewards[mission.id] * times);
     let total = 0;
     for (const [item, amount] of groupItems(mission.required))
       for (let i = 0; i < amount; i++)
         total += i < branch.stock(item) ? data.prices[branch.origin(item, i) - 1]
           : priceOf(branch.makes(item) ? branch : this.producers.get(item));
-    return total * times;
+    return Math.round(total * times);
   }
 
   #complete(branch) {
@@ -647,7 +777,16 @@ export class World {
     for (const wish of branch.missions) {
       if (!wish.accepted || wish.complete) continue;
       if (groupItems(wish.spec.required).some(([item, n]) => branch.stock(item) < n)) continue;
-      const gold = this.reward(branch, wish);
+      let gold = this.reward(branch, wish);
+      if (rules.streaks) {
+        this.streak = this.streakLeft > 0 ? this.streak + 1 : 1;
+        this.lastDone = this.now;
+        this.bestStreak = Math.max(this.bestStreak, this.streak);
+        gold = Math.round(gold * (1 + Math.min(chain.most, (this.streak - 1) * chain.step)));
+        if (this.streak > 1) this.#emit('streak', branch, this.streak);
+      }
+      if (wish.extra) this.bonusDone++;
+      this.yearDone.push(wish.spec.id);
       this.gold += gold;
       this.totalEarned += gold;
       for (const item of wish.spec.required) branch.take(item);
@@ -670,9 +809,15 @@ export class World {
   // Trips keep their progress. A message that is still flying counts as received.
   capture() {
     const pack = time => (time === Infinity ? -1 : time);
+    // Everything Unity does not know is kept apart, so its own fields stay the same.
+    const web = !rules.cards ? {} : { web: {
+      mode: this.mode, day: this.day, picked: [...this.picked], cardOffer: this.cardOffer && [...this.cardOffer], events: this.events.map(e => ({ ...e })),
+      streak: this.streak, bestStreak: this.bestStreak, lastDone: this.streak ? this.lastDone : -1, perfectYears: this.perfectYears, bonusDone: this.bonusDone,
+      yearDone: [...this.yearDone], yearEarned: this.yearEarned, random: this.random.state?.() ?? -1 } };
     const signals = [...new Set(this.orders.filter(o => o.signal).map(o => o.signal))];
     const allItems = this.branches.flatMap(b => b.items);
     return {
+      ...web,
       version: SAVE_VERSION, difficulty: this.difficulty, elapsedSeconds: this.elapsed, nextVacation: this.nextVacation,
       nextArrival: pack(this.nextArrival), nextUnlock: pack(this.nextUnlock), arrivalInterval: this.arrivalInterval,
       nextVacationIsSummer: this.nextVacationIsSummer, summerVacation: this.summerVacation, yearPending: this.yearPending,
@@ -703,8 +848,11 @@ export class World {
   static restore(save, random) {
     if (save?.version !== SAVE_VERSION || save.branches?.length !== data.branches.length || ![0, 1, 2].includes(save.difficulty))
       throw new Error('Unsupported or damaged save data.');
-    const world = new World(save.difficulty, random);
+    const { mode = 'story', random: state = -1 } = save.web ?? {};
+    if (!modes[mode]) throw new Error('Unknown mode in save data.');
+    const world = new World(save.difficulty, state >= 0 ? seeded(0) : random, mode);
     world.#load(save);
+    if (state >= 0) world.random = seeded(state);
     return world;
   }
 
@@ -729,14 +877,26 @@ export class World {
       elapsed: save.elapsedSeconds, nextVacation: save.nextVacation, nextArrival: unpack(save.nextArrival),
       nextUnlock: unpack(save.nextUnlock), arrivalInterval: save.arrivalInterval,
       nextVacationIsSummer: !!save.nextVacationIsSummer, summerVacation: !!save.summerVacation, yearPending: !!save.yearPending,
-      vacationRemaining: save.vacationRemaining, deadlinesProcessed: whole(save.deadlinesProcessed, 0, FINAL_YEAR),
-      gold: whole(save.gold), totalEarned: whole(save.totalEarned), rotation: whole(save.rotation, 0, FINAL_YEAR - 1),
+      vacationRemaining: save.vacationRemaining, deadlinesProcessed: whole(save.deadlinesProcessed, 0, this.finalYear),
+      gold: whole(save.gold), totalEarned: whole(save.totalEarned), rotation: whole(save.rotation, 0, this.finalYear - 1),
       nextUnlockIndex: whole(save.nextUnlockIndex, 1, this.branches.length), arrivalsRemaining: whole(save.arrivalsRemaining),
       extraArrivals: whole(save.extraArrivals), tutorialWishes: whole(save.tutorialWishesIssued), deferredWishes: whole(save.deferredWishes),
       trust: whole(save.trust, 0, 5), lastFailed: whole(save.lastFailedMissions), lifetimeFailed: whole(save.lifetimeFailedMissions),
       lastRecipe: save.lastRecipe || null, newlyUnlocked: save.newlyUnlocked ? branchOf(save.newlyUnlocked) : null,
       recentCompleted: [...save.recentCompleted], recentCategories: [...save.recentCategories]
     });
+    this.cardOffer = null;
+    this.events = [];
+    if (save.web) {
+      const { web } = save, known = list => { if (!list.every(id => cards[id])) throw new Error('Unknown card in save data.'); return [...list]; };
+      this.day = whole(web.day ?? 0);
+      this.picked = known(web.picked);
+      this.cardOffer = web.cardOffer && known(web.cardOffer);
+      this.events = web.events.map(e => { if (!eventKinds[e.kind] || !this.branches[e.branch]) throw new Error('Unknown event in save data.'); return { ...e }; });
+      Object.assign(this, { streak: whole(web.streak), bestStreak: whole(web.bestStreak), lastDone: web.lastDone < 0 ? -Infinity : web.lastDone,
+        perfectYears: whole(web.perfectYears), bonusDone: whole(web.bonusDone), yearDone: [...web.yearDone], yearEarned: whole(web.yearEarned) });
+    } else this.yearEarned = this.totalEarned;
+    this.#usePerks();
     for (const saved of save.branches) {
       const branch = branchOf(saved.id);
       branch.unlocked = !!saved.unlocked;

@@ -10,8 +10,42 @@ export const levels = unityLevels.map((level, i) => ({ ...level, flightSpeed: fl
 export const rules = {
   trustForPerfectYear: 1,    // trust gained at Christmas when no wish was missed (never above 5)
   bonusPay: 2,               // bonus wishes pay this many times the normal gold
-  bonusByChoice: true        // normal wishes are accepted first, bonus wishes one at a time
+  bonusByChoice: true,       // normal wishes are accepted first, bonus wishes one at a time
+  autoAssign: true,          // a new worker gets a job at once
+  cards: true,               // choose one of three gift cards every New Year
+  events: true,              // storms, festivals and northern lights
+  streaks: true              // wishes finished close together pay more
 };
+
+// A story lasts 8 years. A short game and the daily challenge last 4.
+export const modes = {
+  story: { years: 8, wishes: [7, 12, 15, 17, 18, 21, 26, 32] },
+  short: { years: 4, wishes: [8, 13, 18, 25], quick: true },
+  daily: { years: 4, wishes: [8, 13, 18, 25], quick: true }
+};
+
+// How many wishes arrive on Easy, Normal and Hard, compared with the lists above.
+export const wishRate = [.65, 1, 1.2];
+
+// perks: multiply (speeds, gold, prices) or add (workers, wishes).
+export const cards = {
+  hands: { workers: 1 }, desk: { wishCapacity: 1 }, wind: { flight: 1.4 }, boots: { ground: 1.35 }, tools: { gather: .5 },
+  coins: { gold: 1.25 }, sale: { price: .7 }, bold: { bonusPay: 1 }, chain: { streakTime: 2, gold: 1.1 }, calm: { calm: 1, flight: 1.2 }, helper: { autoSend: 1 },
+  heart: {}                  // gives back 2 trust at once; only offered when trust is low
+};
+const noPerks = { workers: 0, wishCapacity: 0, flight: 1, ground: 1, gather: 1, gold: 1, price: 1, bonusPay: 0, streakTime: 1, calm: 0, autoSend: 0 };
+export function perksOf(picked) {
+  const perks = { ...noPerks };
+  for (const id of picked) for (const [key, value] of Object.entries(cards[id])) perks[key] = noPerks[key] === 1 ? perks[key] * value : perks[key] + value;
+  return perks;
+}
+
+export const events = {
+  storm: { days: 45, speed: .4 },       // flights to and from this branch are slow
+  festival: { days: 45, pay: 1.5 },     // wishes of this branch pay more
+  aurora: { days: 45, time: .35 }       // gathering here is much faster
+};
+export const streak = { days: 9, step: .1, most: .5 };
 
 // Gold for levels 1 to 5.
 const doubling = first => [1, 2, 4, 8, 16].map(step => first * step);
