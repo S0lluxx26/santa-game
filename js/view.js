@@ -475,6 +475,7 @@ export class View {
   #animateRoutes() {
     this.litIslands ??= new Set();
     this.litIslands.clear();
+    for (const i of this.world.campaign?.packed ?? []) this.litIslands.add(this.world.branches[i]);
     const { branches } = this.world, open = branches.map((_, i) => i).filter(i => branches[i].unlocked);
     const home = i => this.places[i].home, key = open.join();
     if (key !== this.routeKey) {
@@ -667,6 +668,8 @@ export class View {
 
   setWorld(world) {
     this.world = world;
+    this.launchTime = 0;
+    if (this.express) this.#show(this.express, false);
     this.contacting = this.chosen = this.sent = null;
     for (const effect of [this.sparks, this.motes, this.puffs, this.glints, this.gifts]) effect?.clear();
     for (const place of this.places) {
@@ -783,6 +786,29 @@ export class View {
 
   #show(worker, visible) {
     worker.body.visible = worker.shadow.visible = visible;
+  }
+
+  // Fly across the current view once when the player closes a full sleigh.
+  // The special courier is decorative and never occupies a branch's worker slot.
+  launchSleigh() {
+    if (this.calm) return;
+    const worker = this.express ??= this.#hire(this.places[0]);
+    worker.sleigh.visible = worker.right = true;
+    worker.person.renderOrder = 2;
+    this.launchTime = 4;
+  }
+  #flySleigh(step) {
+    if (!this.launchTime) return;
+    const worker = this.express;
+    this.launchTime = this.calm ? 0 : Math.max(0, this.launchTime - step);
+    this.#show(worker, this.launchTime > 0 && !this.contacting);
+    if (!worker.body.visible) return;
+    const t = 1 - this.launchTime / 4, arc = Math.sin(t * Math.PI);
+    const ground = this.focus.clone().addScaledVector(RIGHT, this.zoom * (this.side + this.aspect * (2.4 * t - 1.2)));
+    worker.step += step * 5;
+    this.#pose(worker, ground, this.zoom * (.24 + .31 * arc), 1, 9 * Math.cos(t * Math.PI));
+    worker.body.scale.setScalar(Math.max(1.3, this.zoom * .16));
+    if (step > 0) this.sparks.add({ at: worker.body.position.clone(), life: .85, size: .48, color: STAR, spin: 3, fall: 2 });
   }
 
   #animateCrew(branch, place, step) {
@@ -913,6 +939,7 @@ export class View {
   // step is the time that passed, or 0 while the game waits.
   render(step) {
     this.time += step;
+    this.#flySleigh(step);
     this.#tints();
     this.#animateRoutes();
     this.#animateWeather();

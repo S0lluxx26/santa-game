@@ -498,3 +498,75 @@ html:not(.compact) .coach { left: calc(50% - 2.25rem); max-width: calc(100vw - 5
   .plan-name { flex-wrap: wrap; } .elf { min-width: 1.4rem; }
 }
 .keep { position: relative; } .keep > i { position: absolute; left: .34rem; top: .02rem; min-width: .22rem; height: .22rem; font: bold .16rem/.22rem sans-serif; text-align: center; color: #fff; background: var(--red); border-radius: .11rem; box-shadow: 0 0 0 .02rem #fff; } .wanted-hint { color: var(--red); }
+
+/* Santa's journal. The header stays in reach while the pages scroll. */
+.book-button { min-height:44px; padding:6px 14px; max-width:74vw; border-radius:14px; border:2px solid #ffe29b;
+  background:linear-gradient(120deg,#174966,#182f4d); color:#ffedb6; font-size:clamp(15px,.25rem,23px); font-weight:bold; }
+.book-button.eve-ready { background:#92233d; }
+.plan-book { width:100%; max-width:none; margin:10px 0 4px; }
+.labels .lost-letter { width:44px; height:44px; padding:0; border-radius:50%; border:2px solid #fff4bd;
+  box-shadow:0 0 16px #ffcb59,0 3px 0 #8c541f; font:bold 24px/1 sans-serif; color:#613625; }
+.sheet.journal { width:min(750px,96vw); max-width:96vw; max-height:92dvh; display:flex; flex-direction:column;
+  overflow:hidden; padding:0; border-width:6px; border-radius:22px; font-size:clamp(16px,.23rem,20px); line-height:1.35; }
+.journal button, .journal select { min-height:44px; font-weight:bold; padding:7px 10px; border-radius:11px; }
+.journal button:disabled { background:#e3e9e8; color:#526363; text-shadow:none; cursor:default; box-shadow:none; }
+.book-banner, .book-tabs { flex:none; background:#193c54; color:white; display:flex; gap:8px; align-items:center; padding:10px 16px; }
+.book-banner { background:radial-gradient(circle at 5% 120%,#397f89,transparent 36%),linear-gradient(175deg,#102d4a,#193c54); }
+.book-banner img { width:64px; height:64px; object-fit:contain; }
+.book-banner strong { font-size:1.55em; color:#ffdf8c; }
+.book-close { margin-left:auto; background:#ffffff20; border:1px solid #ffffff50; }
+.book-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding-top:0; }
+.book-tabs button { background:#28506a; border:1px solid #528198; }
+.book-tabs button[aria-pressed=true] { background:#ffdf8c; color:#233846; text-shadow:none; }
+.book-pane { overflow:auto; overscroll-behavior:contain; padding:16px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.journal section, .book-letter, .book-stock { background:#fffefa; border:1px solid #d6d9c8; border-radius:15px; padding:14px; }
+.journal section { display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.journal h3 { font-size:1.22em; color:#823345; }
+.journal small { font-size:.92em; display:block; }
+.book-intro, .book-stock, .skill-path, .eve-lights { display:flex; align-items:center; gap:10px; }
+.book-intro img { width:clamp(42px,9vw,78px); height:64px; object-fit:contain; }
+.book-intro b, .promise b, .book-letter b { color:#17674c; }
+.promise { display:grid; gap:6px; }
+.promise + .promise { border-top:1px dashed #b9c6bf; padding-top:12px; }
+.promise-options, .book-grid, .book-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.book-stock { padding:9px; flex-wrap:wrap; }
+.book-stock .icon, .eve-lights .icon { width:36px; height:36px; flex:none; }
+.book-stock div { flex:1 1 115px; }
+.book-stock button { flex:1 1 90px; max-width:48%; }
+.book-stock.sent, .book-letter.read { background:#e1f4e6; border-color:#8bb799; }
+.book-stock strong { font-size:1.6em; color:#19674c; }
+.book-pair label { color:#214968; font-weight:bold; }
+.book-pair select { width:100%; display:block; font:inherit; background:#eef6fc; color:#123851; border:1px solid #76a2b4; pointer-events:auto; }
+.book-forecast, .book-message { padding:10px; border-radius:10px; background:#e1f1fb; color:#134366; }
+.book-message:empty { display:none; }
+.book-message { background:#fbe4ae; color:#583c0e; }
+.book-archive { font-size:clamp(15px,.23rem,20px); text-align:left; padding:10px; margin-bottom:12px; background:white; border-radius:12px; }
+.book-archive summary { cursor:pointer; font-weight:bold; color:var(--green); padding:10px; }
+.book-archive p { padding:8px; border-top:1px dashed #c8d0c7; }
+.compact .ending { font-size:clamp(14px,.27rem,20px); }
+.compact .ending small { font-size:12px; }
+.compact .ending .ending-stars { font-size:26px; }
+.compact .result .start { font-size:max(14px,.25rem); }
+.skill-path img { width:9%; max-width:50px; }
+.skill-path button { flex:1; align-self:stretch; }
+.skill-path button.learned { color:#124933; background:#bde7cf; border:1px solid #85b69a; }
+.book-letter { display:grid; gap:8px; align-content:start; }
+.eve-lights { justify-content:space-around; background:#1d4159; padding:9px; border-radius:14px; gap:3px; }
+.eve-lights div { padding:3px; border-radius:50%; background:#ecf4fb; opacity:.55; }
+.eve-lights .lit { background:#ffdf8c; box-shadow:0 0 14px #ffcf6c; opacity:1; }
+@media (max-width:650px) {
+  .book-banner, .book-pane { padding:10px; }
+  .book-banner img { width:48px; height:48px; }
+  .book-tabs { gap:4px; padding:0 6px 8px; }
+  .book-tabs button { padding:4px 1px; font-size:14px; overflow-wrap:anywhere; }
+  .book-grid, .promise-options, .book-pair { grid-template-columns:minmax(0,1fr); gap:7px; }
+  .journal section { padding:10px; }
+  .skill-path { gap:4px; }
+  .skill-path button { padding:6px; }
+  .eve-lights .icon { width:8vw; height:8vw; max-width:36px; max-height:36px; }
+}
+@media (max-height:450px) {
+  .book-banner img, .book-banner small { display:none; }
+  .book-banner, .book-tabs { padding:3px 10px; }
+  .ending { max-height:60vh; overflow:auto; }
+}

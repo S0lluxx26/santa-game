@@ -1,5 +1,6 @@
 // All screens, buttons and labels. They are normal HTML on top of the three.js map.
 import { magic } from './magic.js';
+import { journal, entry } from './journal.js';
 import { garland } from './garland.js';
 import { miniMap } from './minimap.js';
 import { World, ROLES, UPGRADES, groupItems, seeded } from './world.js';
@@ -23,6 +24,10 @@ const BADGES = {
   brave: w => w.bonusDone >= 20, islands: w => w.branches.every(b => b.unlocked), daily: w => w.cleared && w.mode === 'daily', rich: w => w.totalEarned >= 15000
 };
 const ELVES = ['deliver', 'ask', 'store'];
+const archive = () => {
+  const pages = load('letters');
+  return Array.isArray(pages) ? [...new Set(pages.filter(i => Number.isInteger(i) && i >= 0 && i < 6))].sort() : [];
+};
 const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const stars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
 // The Christmas Star: one ray for each year, bright after that Christmas.
@@ -236,7 +241,9 @@ export class Screens {
     this.chips = el('.chips');
     this.rescueButton = button('', 'red.rescue', () => this.#plan(true));
     this.rescueButton.hidden = true;
-    this.chips.append(this.rescueButton);
+    this.bookButton = button('', 'book-button', () => this.#journal());
+    this.bookButton.hidden = true;
+    this.chips.append(this.bookButton, this.rescueButton);
     this.idleButton = button('', 'green.idle', () => this.#nextWorker());
     this.wishTitle = el('h2');
     this.wishHint = el('p');
@@ -290,6 +297,7 @@ export class Screens {
     const branch = () => this.world.branches[i];
     const label = { until: 0 };
     label.name = el('.branch-name');
+    label.letter = button('✉', 'gold.lost-letter', () => this.#journal('bookPages', i));
     label.staff = el('span');
     label.wishes = el('span');
     label.open = el('span.open', {}, el('i.person'), label.staff, el('i.star', {}, '★'), label.wishes, label.elves = el('span.elves'));
@@ -302,7 +310,7 @@ export class Screens {
     label.radio = el('.radio', {}, el('i.person'), label.radioText = el('span'));
     label.bubble = el('.bubble');
     label.nodes = this.view.places[i].nodes.map(node => ({ ...node, plate: el('.plate') }));
-    this.labelLayer.append(...label.nodes.map(node => node.plate), label.name, label.title, label.mark, label.send, label.target, label.radio, label.bubble);
+    this.labelLayer.append(...label.nodes.map(node => node.plate), label.name, label.title, label.mark, label.send, label.target, label.radio, label.bubble, label.letter);
     return label;
   }
 
@@ -322,7 +330,7 @@ export class Screens {
       const label = this.labels[i], home = view.home(i), top = view.home(i, 4.3);
       const seen = !contact && !(open && branch !== selected);
       const ready = branch.unlocked && world.readyDeliveries(branch) > 0;
-      const details = seen && branch.unlocked && view.zoom <= (this.compact ? 18.5 : 9.6);
+      const details = seen && branch.unlocked && view.zoom <= (this.compact ? Math.max(18.5, view.usualZoom) : 9.6);
       for (const node of label.nodes) {
         show(node.plate, details);
         if (!details) continue;
@@ -332,6 +340,7 @@ export class Screens {
         put(node.plate, point.x, point.y + 24 * scale);
       }
       show(label.name, seen);
+      show(label.letter, !!(details && !menu && !this.waiting && !this.worker && this.coach < 0 && world.campaign?.canFind(i)));
       show(label.title, seen);
       show(label.mark, seen && branch.waiting > 0 && (!rules.autoAccept || !!branch.offered?.extra));
       show(label.send, seen && ready);
@@ -352,10 +361,15 @@ export class Screens {
         }
         // Normal wishes come first. The gold button offers a bonus wish.
         const bonus = !!branch.offered?.extra, offers = branch.missions.filter(w => !w.accepted && w.extra === bonus).length;
-        write(label.mark, `${bonus ? '×' + (rules.bonusPay + world.perks.bonusPay) : '!'}  ${offers}`);
+        write(label.mark, `${bonus ? '×' + world.bonusPay : '!'}  ${offers}`);
         label.mark.classList.toggle('bonus', bonus);
         const nameY = open && branch === selected ? menuBottom - menuHeight - 34 * scale : top.y - 20 * scale;
         put(label.name, top.x, nameY);
+        if (!label.letter.hidden) {
+          const title = S('bookPages') + ' · ' + T(branch.name);
+          if (label.letter.title !== title) label.letter.ariaLabel = label.letter.title = title;
+          put(label.letter, top.x - 140 * scale - 24, nameY, 1 / zoom);
+        }
         put(label.title, home.x, home.y + 95 * scale);
         put(label.mark, home.x + 163 * scale, home.y + 95 * scale);
         put(label.send, top.x + 182 * scale, nameY);
@@ -422,8 +436,14 @@ export class Screens {
       const days = Math.max(1, Math.ceil(((told === 1 ? from : to) - world.elapsed) * 365 / world.yearSeconds));
       chips.push([kind, S(told === 1 ? 'soon' : 'active', days, T(world.branches[branch].name), S(kind))]);
     }
-    while (this.chips.children.length < chips.length + 1) this.chips.append(el('.chip', {}));
-    [...this.chips.children].slice(1).forEach((node, i) => {
+    show(this.bookButton, !!world.campaign && !this.menu && !this.waiting && !this.worker && this.coach < 0 &&
+      !world.inVacation && !(this.compact && this.listOpen));
+    if (!this.bookButton.hidden) {
+      write(this.bookButton, '✦  ' + entry(world.campaign)[1]);
+      this.bookButton.classList.toggle('eve-ready', world.campaign.finale);
+    }
+    while (this.chips.children.length < chips.length + 2) this.chips.append(el('.chip', {}));
+    [...this.chips.children].slice(2).forEach((node, i) => {
       show(node, i < chips.length && this.menu !== 'contact');
       if (i < chips.length) { write(node, chips[i][1]); node.className = 'chip ' + chips[i][0]; }
     });
@@ -471,6 +491,7 @@ export class Screens {
     write(this.vacationHint, T('업무는 쉬어요. 업그레이드를 하기 좋은 시간이에요!'));
     write(this.skipButton, T('휴가 스킵'));
     this.pauseButton.ariaLabel = T('일시정지');
+    this.bookButton.title = S('journal') + ' (J)';
     this.planButton.ariaLabel = this.planButton.title = S('plan');
     show(this.contactBar, contact);
     this.#wishList();
@@ -527,7 +548,7 @@ export class Screens {
       const state = wish.extra && !wish.accepted ? 'bonus' : wish.accepted ? 'active' : 'waiting';
       const bar = rules.plan && wish.due !== undefined ? el('.ready-bar', { hidden: true }, el('i'), el('span')) : null;
       if (bar) this.readyBars.push({ branch, wish, bar, text: bar.lastChild });
-      const status = wish.extra ? `${T('추가')} ×${rules.bonusPay + world.perks.bonusPay}` + (wish.accepted ? ` · ${T('진행 중')}` : '') : T(wish.accepted ? '진행 중' : '대기');
+      const status = wish.extra ? `${T('추가')} ×${world.bonusPay}` + (wish.accepted ? ` · ${T('진행 중')}` : '') : T(wish.accepted ? '진행 중' : '대기');
       return el(`.card.${branch.id}${wish.extra ? '.bonus' : ''}${wish.golden ? '.golden' : ''}`, { onclick: () => this.#focus(branch) },
         wish.golden ? el('b.gold-label', {}, '★ ' + S('golden')) : null,
         el('strong', {}, el(`span.island`, {}, el(`i.dot.${branch.id}`), T(branch.name)), el(`span.state.${state}`, {}, status), el('span.pay', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `${world.reward(branch, wish)} G`)),
@@ -545,7 +566,7 @@ export class Screens {
     if (!action) return null;
     if (['working', 'slot_wait', 'clock_paused'].includes(action)) return el('span.working', {}, S(action));
     const color = { bring: 'red', take_bonus: 'gold', gather_item: 'green.gather' }[action] ?? 'green';
-    const label = item ? S(action, T(item)) : S(action).replace('×2', '×' + (rules.bonusPay + this.world.perks.bonusPay));
+    const label = item ? S(action, T(item)) : S(action).replace('×2', '×' + this.world.bonusPay);
     return button(label, 'act.' + color, event => {
       event.stopPropagation();
       tap();
@@ -671,6 +692,32 @@ export class Screens {
     return w.dailyPaid ? '✓ ' + S('dailyPrize') : S('quest', w.lifetimeCompleted, w.dailyGoal);
   }
 
+  #journal(tab, found) {
+    const { world } = this, c = world.campaign;
+    if (!c || this.waiting || world.over || this.coach >= 0) return;
+    if (found !== undefined) {
+      if (!c.discover(found)) return;
+      store('letters', [...new Set([...archive(), ...c.pages])]);
+      bell();
+    }
+    if (c.finale && (!tab || tab === 'bookStory')) c.introSeen = true;
+    this.close();
+    this.listOpen = false;
+    const sheet = el('.sheet.journal', { role:'dialog', ariaLabel:S('journal') });
+    this.planner = this.#window('dim', sheet);
+    this.planner.addEventListener('click', e => { if (e.target === this.planner) this.#closePlan(); });
+    journal(sheet, world, tab ?? entry(c)[0], {
+      el, icon, found, close: () => this.#closePlan(),
+      save: () => { this.dirty = true; this.save(); tap(); },
+      visit: i => { this.#closePlan(); this.view.resetView(i); },
+      celebrate: (b, launch) => {
+        this.view.celebrate(b);
+        if (launch) { this.view.launchSleigh(); fanfare(); }
+        else bell();
+      }
+    });
+    this.save();
+  }
   #plan(village = false) {
     if (!rules.plan || this.waiting || this.world.over) return;
     this.villageOpen = village;
@@ -692,7 +739,7 @@ export class Screens {
     const date = time => { const { month, day } = world.dateAt(time); return `${month}/${day}`; };
     const letters = world.letters.map(letter => el('.plan-letter', {}, el('b.when', {}, date(letter.at)), el('span.letter-to', {}, el(`i.dot.${letter.branch.id}`), T(letter.branch.name)),
       this.#letterItems(letter), letter.golden ? el('span.state.bonus', { title:S('golden') }, '★ ×2') :
-        letter.extra ? el('span.state.bonus', {}, `×${rules.bonusPay + world.perks.bonusPay}`) : null));
+        letter.extra ? el('span.state.bonus', {}, `×${world.bonusPay}`) : null));
     const events = world.events.filter(event => !event.rescued && event.to > world.elapsed).map(({ kind, branch, from, to }) =>
       el(`.plan-event.${kind}`, {}, el('b', {}, `${date(from)} – ${date(to)}`), el('span', {}, `${T(world.branches[branch].name)}: ${S(kind)}`), el('small', {}, S(kind + '_info'))));
     const redraw = () => { this.dirty = true; this.#drawPlan(); };
@@ -728,7 +775,9 @@ export class Screens {
       sheet.scrollTop = at;
       return;
     }
-    sheet.replaceChildren(heading, ...(daily ? [daily] : []), ...(world.invitation ? [this.#routePanel()] : []),
+    const book = world.campaign && this.coach < 0 ? button('✦  ' + S('journal') + '  ·  ' + S('bookTrade') + ' / ' + S('bookSkills') + ' / ' + S('bookPages'),
+      'book-button.plan-book', () => { this.#closePlan(); this.#journal('bookStory'); }) : null;
+    sheet.replaceChildren(heading, ...(book ? [book] : []), ...(daily ? [daily] : []), ...(world.invitation ? [this.#routePanel()] : []),
       el('.plan-top', {},
         el('section', {}, el('h3', {}, S('letters')), ...(letters.length ? letters : [el('p', {}, S('no_letters'))]),
           ...(events.length ? [el('h3', {}, S('events')), ...events] : [])),
@@ -962,6 +1011,7 @@ export class Screens {
       if (event.code === 'Escape') this.#escape();
       if (!this.waiting && !event.repeat && this.menu !== 'upgrade' && this.menu !== 'contact') {
         if (event.code === 'KeyP') this.#plan();
+        if (event.code === 'KeyJ') this.#journal();
         if (event.code === 'Space' && !event.target.closest?.('button, input, select, textarea')) {
           event.preventDefault();
           this.#nextWorker();
@@ -1107,6 +1157,8 @@ export class Screens {
         else if (!world.over) this.#notify((world.lastTrustGain ? F('완벽한 크리스마스! 신뢰도 +{0}.', world.lastTrustGain) : F('크리스마스 마감! 실패 {0}건.', world.lastFailed)) + ' ' + T(world.year === world.finalYear ? '올해가 끝나면 클리어예요!' : '새 의뢰는 내년에 도착해요.'));
       }
       if (world.cardOffer && !this.waiting) this.#newYear();
+      if (!this.menu && !this.worker && !this.waiting && world.campaign?.finale && !world.campaign.introSeen)
+        this.#journal('bookStory');
       if (this.menu !== 'upgrade') this.#moveWithKeys(step);
       if (!this.menu && !this.waiting && !world.over && world.branches[1].unlocked && !load('seen.contact'))
         this.#showTutorial(CONTACT_TUTORIAL, '교신 안내', 'seen.contact');
@@ -1284,6 +1336,8 @@ export class Screens {
     if (report.failed) comfort(); else fanfare();
     this.report = this.#window('dim', el('.sheet.report', {}, el('h1', {}, S('report', report.year)), starPicture(world.finalYear, report.year),
       world.mode === 'story' ? el('p', {}, '★ ' + S('lightCount', world.links.filter(Boolean).length) + (report.shield ? ' · ' + S('lightSaved') : '')) : null,
+      world.campaign && report.year === world.finalYear ? el('p', {}, S('eve') + ' · ' + world.campaign.packed.length + '/6' +
+        (world.campaign.complete ? ' · ' + S('eveSuccess') + ' +300 G' : '')) : null,
       el('.grid', {}, line(S('report_done'), report.done.length), line(S('report_missed'), report.failed), rules.plan ? line(S('report_ready'), `${report.ready ?? 0} / ${report.done.length}`) : null,
         line(S('report_gold'), `${report.gold} G`), line(S('report_trust'), `♥ ${world.trust}/5${report.trust ? ` (${report.trust > 0 ? '+' : ''}${report.trust})` : ''}`)),
       wish ? el('.letter', {}, el('b', {}, S('letter')), el('p', {}, settings.language ? T(wish.id) : wish.text), el('p.reply', {}, S('thanks_' + wish.category))) : null,
@@ -1300,7 +1354,10 @@ export class Screens {
     this.close();
     if (world.mode === 'story' && this.chapter < world.year) {
       this.chapter = world.year;
-      return this.#showTutorial([S('year_' + world.year)], S('name'));
+      const lines = [S('year_' + world.year)];
+      if (world.campaign.nextChapter?.year <= world.year) lines.push('✦ ' + S('journal') + ' · ' + S('newPromise'));
+      if (world.year === world.finalYear) lines.push(S('eveHelp'));
+      return this.#showTutorial(lines, S('name'));
     }
     const pick = id => {
       world.pickCard(id);
@@ -1321,13 +1378,15 @@ export class Screens {
 
   #records() {
     if (this.recordsShown) return;
-    const best = load('records') ?? {}, have = load('badges') ?? [];
+    const best = load('records') ?? {}, have = load('badges') ?? [], pages = archive();
     const row = (name, entry) => el('.stat', {}, el('span', {}, name), el('b', {}, entry ? `${stars(entry.stars)}  ${entry.score.toLocaleString('en')}` : S('none_yet')));
     this.recordsShown = this.#window('dim', el('.sheet.statistics.records', {}, el('h1', {}, S('records')),
       el('.grid', {}, ...['story', 'short'].flatMap(mode => DIFFICULTIES.map((name, i) => row(`${S('mode_' + mode)} · ${T(name)}`, best[`${mode}-${i}`]))),
         row(S('mode_daily'), best['daily-' + today()])),
       el('h2', {}, `${S('badges')}  ${have.length} / ${Object.keys(BADGES).length}`),
       el('.grid.badges', {}, ...Object.keys(BADGES).map(id => el(`.badge${have.includes(id) ? '.have' : ''}`, {}, el('b', {}, `★ ${S('badge_' + id)}`), el('span', {}, S(`badge_${id}_info`))))),
+      pages.length ? el('details.book-archive', {}, el('summary', {}, '✉  ' + S('bookPages') + ' · ' + pages.length + '/6'),
+        ...pages.map(i => el('p', {}, el('b', {}, T(this.world.branches[i].name) + ' · '), S('page' + i)))) : null,
       button(T('닫기'), 'green', () => this.#closeRecords())));
   }
   #closeRecords() {
@@ -1362,7 +1421,8 @@ export class Screens {
     ].map((art, i) => el('.how-step', {}, el('b.how-number', {}, String(i + 1)), art, el('h2', {}, S(`step${i + 1}_t`)), el('p', {}, S(i === 0 && rules.autoAccept ? 'step1_auto' : `step${i + 1}`))));
     const fake = name => el('span.fake-button', {}, S(name));
     const details = el('.rules', { hidden: true },
-      ...[...GUIDE.slice(rules.autoAccept ? 1 : 0, 5).map(text => T(text)), S(rules.autoAccept ? 'guide_list2' : 'guide_list'), ...GUIDE.slice(5).map(text => F(text, years)), S('guide_cards'), ...(rules.plan ? [S('guide_plan'), S('guide_elves')] : [])]
+      ...[...GUIDE.slice(rules.autoAccept ? 1 : 0, 5).map(text => T(text)), S(rules.autoAccept ? 'guide_list2' : 'guide_list'), ...GUIDE.slice(5).map(text => F(text, years)), S('guide_cards'), ...(rules.plan ? [S('guide_plan'), S('guide_elves')] : []),
+        ...(this.world.campaign ? ['✦ ' + S('journal') + ' (J) · ' + S('bookIntro'), S('marketHelp'), S('pageHint'), S('eveHelp')] : [])]
         .map((text, i) => el('.step', {}, el('b', {}, String(i + 1)), el('p', {}, text))),
       el('p.keys', {}, T(GUIDE_KEYS), el('br'), S('keys') + (rules.plan ? '  ·  P: ' + S('plan') : '')));
     const more = button(S('more_rules'), 'gray', () => { details.hidden = !details.hidden; more.hidden = true; });
@@ -1466,7 +1526,8 @@ export class Screens {
       world.cleared && !settings.calm ? el('.snowfall') : null,
       el('.ending', {}, el('.ending-stars', {}, stars(world.stars)),
         el('b', {}, S('score', world.score.toLocaleString('en')) + '  ·  ' + (record ? S('record') : S('best', best.score.toLocaleString('en')))),
-        el('p', {}, S(!world.cleared ? 'end_lose' : world.mode === 'story' ? 'end_win' : 'end_short')),
+        el('p', {}, S(!world.cleared ? 'end_lose' : world.campaign?.ending ?? 'end_short')),
+        world.cleared && world.campaign ? el('b.fresh', {}, S('bookPages') + ' ' + world.campaign.pages.length + '/6  ·  ' + S('eve') + ' ' + world.campaign.packed.length + '/6') : null,
         world.cleared ? null : el('p.tip', {}, S('lose_tip')),
         fresh.length ? el('p.fresh', {}, S('badge_new', fresh.map(id => S('badge_' + id)).join(', '))) : null, el('small', {}, rules.plan ? S('star_hint_plan', world.finalYear / 2, plan.stars[0] * 100, plan.stars[1] * 100, Math.round(world.readyShare * 100)) : S('star_hint', world.finalYear / 2))),
       el('.row', {}, el('button.start', { onclick: () => this.open(new World()) }, el('span', {}, T('타이틀로 돌아가기'))),

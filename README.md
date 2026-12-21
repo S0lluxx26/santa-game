@@ -36,11 +36,29 @@ The files must come from a web server, so double-clicking `index.html` is not en
 
 Then open the address it prints.
 
-Run the game logic tests with Node.js 22.12 or newer using `node --test tests/world.test.mjs`.
+Run both game logic suites with Node.js 22.12 or newer using `npm test`.
 
 The first wish has guided buttons for selecting a worker, gathering a material and opening the tree.
 On later wishes, use **Gather** on a card to put an idle worker on a missing local material.
 The star timer shows the bonus for completing another wish before the combo expires.
+
+## Santa’s Journal
+
+After the first guided wish, tap **✦** on the map, open **Plan → Journal** or press **J**.
+The clock pauses while you read. The new decisions are optional in Story mode.
+Short and Daily keep their four-year rules.
+
+| When | What to try |
+| --- | --- |
+| Years 2 and 4 | Open **Promises**. Choose the shared pantry for reliable supplies or the market for 30 gold per trade. Then repair the beacon for faster flights or host a feast for better wish pay. These decisions lead to four different endings. |
+| From June of Year 1 | Use **Trade** twice a year, or three times with the pantry. Exchange one spare specialty for one local specialty at another island. Your accepted wishes and pending deliveries keep their supplies. |
+| Each August and September from Year 2 | Check **Trade** for the forecast. One specialty’s usual 20% gathering time discount drops to 10% on Easy, 5% on Normal or 0% on Hard. You can still gather it. Stock up in **Plan**, trade, choose the pantry to prevent shortages or simply keep playing. |
+| After 1, 8, 24 and 55 wishes | Spend a point in **Skills**. Each of the three paths has two levels. Pick gathering, flight or earnings, or mix them. Choices last for this run. |
+| On every island | Complete a wish or buy an upgrade, then tap the gold envelope by the tree. **Letters → Visit** takes you to the island. Read past finds in **Records** on this browser. |
+| Year 8, October 1 through December 24 | Fill the Christmas Eve sleigh with one spare specialty from each island. Use **Gather missing specialties**, let the workers return, then **Pack all spares**. All six earn 300 gold once. Missing the launch costs no hearts. Collect all six letters in the same run and finish the game with a full sleigh for a secret ending. |
+
+The six specialties are pine cones, snow, acorns, pearls, melons and glass, in island order.
+Normal wish deadlines and trust still decide whether you win. Existing Story saves can continue.
 
 ## Build a village
 
@@ -78,6 +96,8 @@ Copy the contents of this folder to any static host. On GitHub Pages, publish th
 | File | Job |
 | --- | --- |
 | `js/world.js` | The rules. They follow `PrototypeWorld.cs` in Unity and use the same save format. Direct orders to workers (`gatherByHand`, `sendByHand`) exist only here. |
+| `js/campaign.js` | Story choices, specialties, supply forecasts, skills, letters, finale and save state. |
+| `js/journal.js`, `js/journal-text.js` | The Journal interface and its five translations. |
 | `js/balance.js` | Upgrade values, prices, game modes, gift cards, weather and the switches for all rules that Unity does not have. |
 | `js/view.js` | The island map, drawn with three.js. |
 | `js/scenery.js` | The 3D models and where they stand on each island. |
