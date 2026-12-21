@@ -10,8 +10,10 @@ import { T, F, S, LANGUAGES, settings, keepSettings, showLanguage, load, store, 
 
 const PAGE = 3;
 const ROLE_ROWS = [['자원 채취', ROLES.gathering], ['교신', ROLES.radio], ['자원 전달', ROLES.delivery]];
-const UPGRADE_ROWS = [['채취 속도', UPGRADES.speed], ['지상 속도', UPGRADES.groundSpeed], ['공중 속도', UPGRADES.flightSpeed],
-  ['직원 수', UPGRADES.workers], ['소원 수용량', UPGRADES.wishCapacity]];
+// Name, kind, picture and what it does in a few words.
+const UPGRADE_ROWS = [['채취 속도', UPGRADES.speed, 'gather', '재료를 더 빨리 모아요'], ['지상 속도', UPGRADES.groundSpeed, 'walk', '걸어서 더 빨리 가요'],
+  ['공중 속도', UPGRADES.flightSpeed, 'fly', '썰매가 더 빨리 날아요'], ['직원 수', UPGRADES.workers, 'team', '일하는 직원이 늘어요'],
+  ['소원 수용량', UPGRADES.wishCapacity, 'wishes', '소원을 더 많이 받아요']];
 const MODES = ['story', 'short', 'daily'];
 // The picture on each gift card.
 const CARD_ITEMS = { hands: 'yam', desk: 'wood', wind: 'down', boots: 'hide', tools: 'chestnut', coins: 'acorn', sale: 'pumpkin', bold: 'maple', chain: 'pearl', calm: 'ice', helper: 'straw', heart: 'coconut' };
@@ -517,14 +519,17 @@ export class Screens {
   #upgradeWindow() {
     const { world, selected: branch } = this;
     const shade = el('.shade', { onclick: event => { if (event.target === shade) this.close(); } });
-    const buttons = UPGRADE_ROWS.map(([name, type]) => {
+    const buttons = UPGRADE_ROWS.map(([name, type, art, effect]) => {
       const cost = world.upgradeCost(branch, type), level = branch.level(type);
       const unit = value => type === UPGRADES.speed ? F('{0}초', tidy(value)) : tidy(value);
       const price = cost === null ? T('최대') : `${world.upgradeValues(branch, type).map(unit).join(' → ')}  /  ${cost}G`;
-      return button(`${T(name)} Lv.${level}\n${price}`, cost !== null && world.gold >= cost ? 'green' : 'gray', () => {
+      const card = button('', cost !== null && world.gold >= cost ? 'green' : 'gray', () => {
         if (world.upgrade(branch, type)) this.dirty = true;
         else this.#branchError(branch, '골드가 부족하거나 최고 단계예요.');
       });
+      card.append(el('i.upgrade-art', { style: `background-image:url(assets/ui/up-${art}.svg)` }),
+        el('span', {}, el('b', {}, `${T(name)} Lv.${level}`), el('small', {}, T(effect)), el('em', {}, price)));
+      return card;
     });
     shade.append(el('.sheet.upgrades', {},
       el('.heading', {}, el('h2', {}, `${T(branch.name)}   /   ${T('업그레이드')}`), el('b', {}, F('소지금 {0} G', world.gold)), button(T('닫기'), 'gray', () => this.close())),

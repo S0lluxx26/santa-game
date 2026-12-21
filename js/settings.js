@@ -21,6 +21,11 @@ export const hasSave = () => { try { return localStorage.getItem(PREFIX + 'save'
 
 // Texts that only the web version needs: Chinese, Japanese, English, Vietnamese.
 const WEB_TEXTS = {
+  '재료를 더 빨리 모아요': ['更快收集材料', '材料を速く集めます', 'Collect materials faster', 'Gom nguyên liệu nhanh hơn'],
+  '걸어서 더 빨리 가요': ['步行更快', '歩くのが速くなります', 'Workers walk faster', 'Nhân viên đi bộ nhanh hơn'],
+  '썰매가 더 빨리 날아요': ['雪橇飞得更快', 'そりが速く飛びます', 'Sleighs fly faster', 'Xe trượt tuyết bay nhanh hơn'],
+  '일하는 직원이 늘어요': ['员工增加', '働くスタッフが増えます', 'More workers', 'Thêm nhân viên'],
+  '소원을 더 많이 받아요': ['可同时接更多愿望', '受けられる願いが増えます', 'Hold more wishes at once', 'Nhận được nhiều điều ước hơn'],
   '차분한 모드': ['平静模式', 'おだやかモード', 'Calm mode', 'Chế độ êm dịu'],
   '새 추가 의뢰가 도착했어요. 보상이 {0}배예요!': [
     '收到额外心愿，报酬{0}倍！', '追加の依頼が届きました。報酬は{0}倍！', 'New bonus wish! It pays ×{0}.', 'Có điều ước thêm mới! Thưởng gấp {0}.'],
@@ -172,10 +177,31 @@ const music = new Audio();
 music.preload = 'none';
 let mood = null, track = 0, context = null, allowed = false;
 
+// So that nobody gets tired of it, the music plays lightly and takes turns: a while at its normal level,
+// a while small and far away, then a short silence. Each step is [seconds, level].
+const BREATH = [[60, 1], [35, .35], [25, 0]];
+const LIGHT = .55;        // the loudest the music gets, as a part of the chosen volume
+let breathAt = 0, level = 1, musicVolume = 1;
+function setMusicLevel() {
+  music.volume = musicVolume * LIGHT * level;
+  music.muted = musicVolume === 0 || level < .02;   // some phones ignore the volume, but not this
+}
+export function breathe(seconds) {
+  if (music.paused) return;
+  breathAt = (breathAt + seconds) % BREATH.reduce((sum, [long]) => sum + long, 0);
+  let left = breathAt, target = 1;
+  for (const [long, loud] of BREATH) {
+    if (left < long) { target = loud; break; }
+    left -= long;
+  }
+  level += Math.max(-seconds / 4, Math.min(seconds / 4, target - level));   // a change takes a few seconds
+  setMusicLevel();
+}
+
 export function applyVolume({ master, effects, mute } = settings) {
   const volume = mute ? 0 : master / 100;
-  music.volume = volume;
-  music.muted = volume === 0;
+  musicVolume = volume;
+  setMusicLevel();
   beepVolume = volume * effects / 100;
 }
 let beepVolume = 0;
@@ -194,6 +220,9 @@ export function playMusic(next) {
   if (mood === next) return;
   mood = next;
   track = 0;
+  breathAt = 0;   // a new scene starts with its music
+  level = 1;
+  setMusicLevel();
   playTrack();
 }
 export function allowSound() {
@@ -201,6 +230,7 @@ export function allowSound() {
   allowed = true;
   try { context = new AudioContext(); } catch { context = null; }
   playTrack();
+  setInterval(() => breathe(.25), 250);
 }
 export function pauseMusic(paused) {
   if (!allowed) return;
