@@ -1,7 +1,31 @@
-# SANTA, web version
+# SANTA
+
+## [▶ Play now in your browser](https://s0lluxx26.github.io/santa-game/)
+
+**https://s0lluxx26.github.io/santa-game/**
+
+Free, no installation. It works on a computer and on a phone, in Korean, Chinese, Japanese, English and Vietnamese.
+
+[![SANTA title screen. Click to play.](docs/title.jpg)](https://s0lluxx26.github.io/santa-game/)
+
+You lead the Santa team. Wishes arrive at the Christmas trees, and your workers gather, carry and deliver
+everything before Christmas.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/island.jpg" alt="Winter island with a Christmas tree, workers and wish cards"><br><b>Make wishes come true.</b> Workers gather the materials of each island.</td>
+<td width="50%"><img src="docs/map.jpg" alt="Map with six islands"><br><b>Connect six islands.</b> A new island opens as the years pass.</td>
+</tr>
+<tr>
+<td><img src="docs/plan.jpg" alt="Santa's plan window with the next letters, stock and elves"><br><b>Plan ahead.</b> See the next letters, keep a stock and choose helper elves.</td>
+<td><img src="docs/gift.jpg" alt="Three New Year gift cards"><br><b>Choose a gift.</b> One of three cards every New Year.</td>
+</tr>
+</table>
+
+# About the web version
 
 A light version of the game for the browser, made with [three.js](https://threejs.org). It needs no Unity, no
-installation and no build step. The whole folder is about 8 MB, and the music is loaded only after the first click.
+installation and no build step. The music is loaded only after the first click.
 [DESIGN.md](DESIGN.md) explains the rules that only the web version has, and why they were added.
 
 ## Run it on your computer
