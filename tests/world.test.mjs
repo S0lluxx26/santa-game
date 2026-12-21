@@ -4,6 +4,76 @@ import { World, seeded } from '../js/world.js';
 
 const restore = world => World.restore(JSON.parse(JSON.stringify(world.capture())));
 
+test('upgrades build the village, captain stats agree with previews and old saves still work', () => {
+  const w = new World(1, seeded(5)), b = w.branches[0];
+  w.gold = 3000;
+  const base = b.harvestSeconds;
+  b.leader = 1;
+  assert.equal(b.harvestSeconds, base * .8);
+  const next = w.upgradeValues(b, 0)[1];
+  for (const [i, type] of [0, 4, 5, 0, 4, 5].entries()) {
+    assert.ok(w.upgrade(b, type));
+    if (!i) assert.equal(b.harvestSeconds, next);
+    assert.equal(b.village, [1,1,2,2,2,3][i]);
+  }
+  const flight = b.flightSpeed;
+  b.leader = 2;
+  b.trim = w.outfit = 2;
+  const resumed = restore(w);
+  assert.equal(resumed.branches[0].flightSpeed, flight * 1.2);
+  assert.equal(resumed.branches[0].trim, 2);
+  assert.equal(resumed.outfit, 2);
+  const old = w.capture();
+  delete old.branches[0].leader;
+  delete old.branches[0].trim;
+  delete old.web.outfit;
+  assert.equal(World.restore(old).branches[0].village, 3);
+});
+
+test('storm requires supplies, closes once and cannot be reclaimed after reload', () => {
+  const w = new World(), b = w.branches[0];
+  w.events = [{ kind:'storm', branch:0, from:0, to:20, told:2 }];
+  assert.equal(w.rescue(), false);
+  b.deposit(b.items[0], 1);
+  assert.ok(w.rescue());
+  assert.equal(w.gold, 35);
+  assert.equal(b.stock(b.items[0]), 0);
+  const resumed = restore(w);
+  resumed.branches[0].deposit(b.items[0], 1);
+  assert.equal(resumed.rescue(), false);
+  assert.equal(resumed.eventAt(resumed.branches[0], 'storm'), false);
+});
+
+test('daily goal pays once and the forecast golden letter doubles its base reward', () => {
+  let w = new World(1, seeded(8), 'daily');
+  w.day = 20260101;
+  const prizes = [];
+  let golden = 0;
+  for (let i=0; i<6; i++) {
+    if (i) {
+      const predicted = w.letters[0];
+      if (w.inVacation) w.advanceVacation(30);
+      for (let step = 0; step < 3 && w.now < predicted.at; step++) {
+        w.advance(predicted.at - w.now);
+        w.advanceVacation(30);
+      }
+      assert.equal(w.now, predicted.at);
+      assert.equal(predicted.branch.missions.at(-1).golden, predicted.golden);
+    }
+    w = restore(w);
+    w.on('prize', (name, value) => prizes.push([name,value]));
+    const b = w.branches.find(x=>x.offered), wish = b.offered;
+    if (wish.golden) {
+      golden++;
+      assert.equal(w.reward(b,wish), 2*w.reward(b,{...wish,golden:false}));
+    }
+    for (const item of wish.spec.required) b.deposit(item,w.producers.get(item).stage);
+    assert.ok(w.acceptOne(b,wish));
+  }
+  assert.equal(golden, 1);
+  assert.deepEqual(prizes, [['dailyPrize',50]]);
+});
+
 test('wish card uses the spare worker once and respects pending trips on reload', () => {
   const game = new World(1, seeded(17));
   const branch = game.branches[0], wish = branch.missions[0];

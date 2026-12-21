@@ -42,6 +42,23 @@ The first wish has guided buttons for selecting a worker, gathering a material a
 On later wishes, use **Gather** on a card to put an idle worker on a missing local material.
 The star timer shows the bonus for completing another wish before the combo expires.
 
+## Build a village
+
+Buy upgrades at an island tree. The first adds a lodge, the third adds a workshop and the sixth
+adds a tower. Lanterns appear along the path. Existing saves use the same upgrade totals.
+Open **Plan → Village** to choose an island, change its lights and assign a captain. Santa keeps
+the original rules. Momo cuts gathering time by 20% and Lulu speeds up flights by 20% for new trips.
+Complete 3 or 12 wishes in one run to unlock the Snowcap and Crown outfits in this browser.
+
+- In Daily mode, complete the day's target of 3–5 wishes to earn 50 gold once per run.
+- Look for a ★ ×2 letter in Plan. This golden wish pays double and follows normal wish deadlines.
+- During a blizzard, open the red rescue button. Gather the indicated material if needed, then
+  return and spend one unit before the timer expires. Earn 35 gold and clear the storm for new flights.
+- Reindeer pull the sleighs on requests and deliveries. The reduced-motion setting limits their movement.
+
+Rebuild the optional 3D assets with `blender -b --factory-startup -P tools/village.py`.
+The script exports `assets/village.bin` using the same mesh format as the island scenery.
+
 The first reward uses a transparent image rendered in Blender. To regenerate it with Blender 5, run
 `blender -b -t 4 --factory-startup -P tools/render_gift.py` from this folder. Players only download the PNG.
 

@@ -99,6 +99,10 @@ export class Screens {
 
   #setWorld(world) {
     this.world = world;
+    this.bestWishes = Math.max(Number(load('bestWishes')) || 0, world.lifetimeCompleted);
+    if (world.lifetimeCompleted > (Number(load('bestWishes')) || 0)) store('bestWishes', this.bestWishes);
+    this.villageOpen = false;
+    this.villageIndex = 0;
     this.selected = world.branches[0];
     // Draw the lists again, because their buttons belong to one world.
     this.shownWishes = this.shownTasks = this.shownWishState = null;
@@ -127,6 +131,10 @@ export class Screens {
     world.on('gold', (branch, gold, ready) => { this.#goldEffect(branch, gold, ready); this.view.celebrate(branch); });
     world.on('streak', (branch, count) => { cheer(count); this.#confetti(branch); });
     world.on('weather', (event, step) => this.#weather(event, step));
+    world.on('prize', (key, amount) => {
+      this.#notify(S(key) + '  +' + amount + ' G');
+      this.dirty = true;
+    });
     world.on('warning', months => this.#notify(months === 1 ? T('크리스마스까지 1개월 남았어요!') : F('크리스마스까지 {0}개월 남았어요!', months)));
     this.dirty = true;
   }
@@ -180,6 +188,11 @@ export class Screens {
     this.dirty = true;
   }
   #goldEffect(branch, gold, ready) {
+    if (this.world.lifetimeCompleted > this.bestWishes) {
+      this.bestWishes = this.world.lifetimeCompleted;
+      store('bestWishes', this.bestWishes);
+      if ([3, 12].includes(this.bestWishes)) this.#notify((this.world.dailyPaid && this.world.dailyGoal === this.bestWishes ? '+50 G · ' : '') + '★ ' + S(this.bestWishes === 3 ? 'hat1' : 'hat2') + ' · ' + S('village'));
+    }
     if (this.world.lifetimeCompleted === 1) this.firstGold = gold;
     if (this.waiting) return;
     const node = el('.gold-effect', {}, el('span.wish-plus', {}, ready ? S('ready_done', plan.pay * 100) : '★ +1'), el('span', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `+${gold} G`));
@@ -221,6 +234,9 @@ export class Screens {
       el('i.tool-gap'), this.helpButton, this.settingsButton));
 
     this.chips = el('.chips');
+    this.rescueButton = button('', 'red.rescue', () => this.#plan(true));
+    this.rescueButton.hidden = true;
+    this.chips.append(this.rescueButton);
     this.idleButton = button('', 'green.idle', () => this.#nextWorker());
     this.wishTitle = el('h2');
     this.wishHint = el('p');
@@ -397,13 +413,17 @@ export class Screens {
       const bonus = Math.round(Math.min(chain.most, world.streak * chain.step) * 100);
       chips.push(['combo', '★ ×' + world.streak + ' · ' + S('combo_time', Math.ceil(world.streakLeft), bonus)]);
     }
+    const storm = world.storm;
+    if (storm) write(this.rescueButton, '❄ ' + S('sendRescue') + ' · ' + T(world.branches[storm.branch].name) + ' · ' + Math.ceil((storm.to-world.now)*365/world.yearSeconds) + 'd');
+    show(this.rescueButton, !!storm && !this.menu && !this.waiting && !world.inVacation);
     for (const { kind, branch, from, to, told } of world.events) {
+      if (kind === 'storm' && told === 2) continue;
       if (told !== 1 && told !== 2) continue;
       const days = Math.max(1, Math.ceil(((told === 1 ? from : to) - world.elapsed) * 365 / world.yearSeconds));
       chips.push([kind, S(told === 1 ? 'soon' : 'active', days, T(world.branches[branch].name), S(kind))]);
     }
-    while (this.chips.children.length < chips.length) this.chips.append(el('.chip', {}));
-    [...this.chips.children].forEach((node, i) => {
+    while (this.chips.children.length < chips.length + 1) this.chips.append(el('.chip', {}));
+    [...this.chips.children].slice(1).forEach((node, i) => {
       show(node, i < chips.length && this.menu !== 'contact');
       if (i < chips.length) { write(node, chips[i][1]); node.className = 'chip ' + chips[i][0]; }
     });
@@ -441,7 +461,7 @@ export class Screens {
     this.root.classList.toggle('list-open', this.listOpen);
     this.settingsButton.ariaLabel = this.settingsButton.title = T('설정');
     this.helpButton.ariaLabel = this.helpButton.title = T('게임 방법');
-    write(this.wishHint, S('hint'));
+    write(this.wishHint, world.mode === 'daily' ? this.#quest() : S('hint'));
     write(this.contactHint, T('나무를 클릭하거나 드래그해 교신할 지부를 선택하세요'));
     write(this.contactCancel, T('취소'));
     this.taskCancel.ariaLabel = T('취소');
@@ -497,7 +517,7 @@ export class Screens {
         if (entry.item) entry.next = 'gather_item';
       }
     }
-    const signature = shown.map(({ branch, wish, next, item }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish), next, item]).join() + settings.language;
+    const signature = shown.map(({ branch, wish, next, item }) => [branch.id, wish.spec.id, wish.accepted, wish.golden, branch.stockVersion, world.reward(branch, wish), next, item]).join() + settings.language;
     if (signature === this.shownWishes) return;
     this.shownWishes = signature;
     this.readyBars = [];
@@ -506,7 +526,8 @@ export class Screens {
       const bar = rules.plan && wish.due !== undefined ? el('.ready-bar', { hidden: true }, el('i'), el('span')) : null;
       if (bar) this.readyBars.push({ branch, wish, bar, text: bar.lastChild });
       const status = wish.extra ? `${T('추가')} ×${rules.bonusPay + world.perks.bonusPay}` + (wish.accepted ? ` · ${T('진행 중')}` : '') : T(wish.accepted ? '진행 중' : '대기');
-      return el(`.card.${branch.id}${wish.extra ? '.bonus' : ''}`, { onclick: () => this.#focus(branch) },
+      return el(`.card.${branch.id}${wish.extra ? '.bonus' : ''}${wish.golden ? '.golden' : ''}`, { onclick: () => this.#focus(branch) },
+        wish.golden ? el('b.gold-label', {}, '★ ' + S('golden')) : null,
         el('strong', {}, el(`span.island`, {}, el(`i.dot.${branch.id}`), T(branch.name)), el(`span.state.${state}`, {}, status), el('span.pay', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `${world.reward(branch, wish)} G`)),
         el('p', {}, settings.language ? T(wish.spec.id) : wish.spec.text),
         el('.needs', {}, ...groupItems(wish.spec.required).map(([item, amount]) => {
@@ -605,7 +626,12 @@ export class Screens {
       const unit = value => type === UPGRADES.speed ? F('{0}초', tidy(value)) : tidy(value);
       const price = cost === null ? T('최대') : `${world.upgradeValues(branch, type).map(unit).join(' → ')}  /  ${cost}G`;
       const card = button('', cost !== null && world.gold >= cost ? 'green' : 'gray', () => {
-        if (world.upgrade(branch, type)) this.dirty = true;
+        if (world.upgrade(branch, type)) {
+          this.dirty = true;
+          this.message = S('buildTrack', branch.builds);
+          this.save();
+          this.view.celebrate(branch);
+        }
         else this.#branchError(branch, '골드가 부족하거나 최고 단계예요.');
       });
       card.append(el('i.upgrade-art', { style: `background-image:url(assets/ui/up-${art}.svg)` }),
@@ -615,7 +641,8 @@ export class Screens {
     shade.append(el('.sheet.upgrades', {},
       el('.heading', {}, el('h2', {}, `${T(branch.name)}   /   ${T('업그레이드')}`), el('b', {}, F('소지금 {0} G', world.gold)), button(T('닫기'), 'gray', () => this.close())),
       el('p', {}, F('채취 {0}초 · 지상 {1} · 공중 {2} · 직원 {3}명', tidy(branch.harvestSeconds), tidy(branch.groundSpeed), tidy(branch.flightSpeed), branch.workers)),
-      el('.grid', {}, ...buttons), el('p.small', {}, this.message)));
+      el('p.build-track', {}, S('buildTrack', branch.builds)),
+      el('.grid', {}, ...buttons), button(S('village'), 'green.village-link', () => this.#plan(true)), el('p.small', {}, this.message)));
     this.modal.append(shade);
     if (!this.tutorial && !load('seen.upgrade')) this.#showTutorial(UPGRADE_TUTORIAL, '업그레이드 안내', 'seen.upgrade');
   }
@@ -637,8 +664,15 @@ export class Screens {
   }
 
   // Santa's plan: what is coming, what each island keeps ready, and the elves. The game waits meanwhile.
-  #plan() {
+  #quest() {
+    const w = this.world;
+    return w.dailyPaid ? '✓ ' + S('dailyPrize') : S('quest', w.lifetimeCompleted, w.dailyGoal);
+  }
+
+  #plan(village = false) {
     if (!rules.plan || this.waiting || this.world.over) return;
+    this.villageOpen = village;
+    this.villageIndex = this.world.storm?.branch ?? (this.selected.unlocked ? this.selected.stage - 1 : 0);
     this.close();
     this.listOpen = false;
     this.planner = this.#window('dim', el('.sheet.plan'));
@@ -655,8 +689,9 @@ export class Screens {
     const { world } = this, sheet = this.planner.firstChild, at = sheet.scrollTop;
     const date = time => { const { month, day } = world.dateAt(time); return `${month}/${day}`; };
     const letters = world.letters.map(letter => el('.plan-letter', {}, el('b.when', {}, date(letter.at)), el('span.letter-to', {}, el(`i.dot.${letter.branch.id}`), T(letter.branch.name)),
-      this.#letterItems(letter), letter.extra ? el('span.state.bonus', {}, `×${rules.bonusPay + world.perks.bonusPay}`) : null));
-    const events = world.events.filter(event => event.to > world.elapsed).map(({ kind, branch, from, to }) =>
+      this.#letterItems(letter), letter.golden ? el('span.state.bonus', { title:S('golden') }, '★ ×2') :
+        letter.extra ? el('span.state.bonus', {}, `×${rules.bonusPay + world.perks.bonusPay}`) : null));
+    const events = world.events.filter(event => !event.rescued && event.to > world.elapsed).map(({ kind, branch, from, to }) =>
       el(`.plan-event.${kind}`, {}, el('b', {}, `${date(from)} – ${date(to)}`), el('span', {}, `${T(world.branches[branch].name)}: ${S(kind)}`), el('small', {}, S(kind + '_info'))));
     const redraw = () => { this.dirty = true; this.#drawPlan(); };
     const elf = (branch, kind) => {
@@ -679,8 +714,19 @@ export class Screens {
     };
     const share = world.readyShare, [two, three] = plan.stars;
     const mark = (at, text) => el('i', { style: `left:${at * 100}%` }, text);
-    sheet.replaceChildren(
-      el('.heading', {}, el('h2', {}, S('plan')), el('b', {}, F('소지금 {0} G', world.gold)), button(T('닫기'), 'gray', () => this.#closePlan())),
+    const heading = el('.heading', {}, el('h2', {}, S(this.villageOpen ? 'village' : 'plan')), el('b', {}, F('소지금 {0} G', world.gold)),
+      button(S(this.villageOpen ? 'plan_short' : 'village'), 'green.village-link', () => {
+        this.villageOpen = !this.villageOpen;
+        sheet.scrollTop = 0;
+        redraw();
+      }), button(T('닫기'), 'gray', () => this.#closePlan()));
+    const daily = world.mode === 'daily' ? el('p.build-track', {}, this.#quest()) : null;
+    if (this.villageOpen) {
+      sheet.replaceChildren(heading, ...[daily, this.#village(redraw)].filter(Boolean));
+      sheet.scrollTop = at;
+      return;
+    }
+    sheet.replaceChildren(heading, ...(daily ? [daily] : []),
       el('.plan-top', {},
         el('section', {}, el('h3', {}, S('letters')), ...(letters.length ? letters : [el('p', {}, S('no_letters'))]),
           ...(events.length ? [el('h3', {}, S('events')), ...events] : [])),
@@ -693,6 +739,42 @@ export class Screens {
         el('.plan-name', {}, el('strong', {}, el(`i.dot.${branch.id}`), T(branch.name)), el('.elf-row', {}, ...ELVES.map(kind => elf(branch, kind)))),
         el('.keeps', {}, ...branch.items.map(item => keep(branch, item)))))));
     sheet.scrollTop = at;
+  }
+
+  #village(redraw) {
+    const w = this.world, b = w.branches[this.villageIndex];
+    const choice = (label, active, apply, disabled = false) => {
+      const node = button(label, active ? 'green' : 'paper', () => { apply(); redraw(); });
+      node.setAttribute('aria-pressed', String(active));
+      node.disabled = disabled;
+      return node;
+    };
+    const group = (key, ...buttons) => el('.choices-row.' + key, {}, ...buttons);
+    let rescue = null;
+    if (w.storm) {
+      const island = w.branches[w.storm.branch], item = island.items[0];
+      const stocked = island.stock(item) > 0;
+      const waiting = w.orders.some(o => o.destination === island && o.item === item);
+      const action = button(stocked ? S('sendRescue') : waiting ? S('incoming') : !island.free ? T(REFUSED.busy) : S('gather_item', T(item)), 'red', () => {
+        if (stocked) {
+          if (w.rescue()) this.view.celebrate(island);
+        } else if (!waiting && island.free) w.gatherByHand(island, item);
+        this.#closePlan();
+        this.view.focusOn(island.stage-1);
+      });
+      rescue = el('.storm-task', {}, el('b', {}, S('rescue', T(island.name), T(item))), action);
+    }
+    return el('.village', {}, rescue,
+      group('locations', ...w.branches.filter(x=>x.unlocked).map(x=>choice(T(x.name), x === b, () => { this.villageIndex = x.stage-1; }))),
+      el('p.build-track', {}, S('buildTrack', b.builds)),
+      el('h3', {}, S('team')), group('captains', ...[0,1,2].map(i => {
+        const node = choice(S('captain'+i), b.leader === i, () => { b.leader = i; });
+        node.prepend(el('img', { src:'assets/people/santa'+(i+1)+'.webp', alt:'' }));
+        return node;
+      })),
+      el('h3', {}, S('trim')), group('trims', ...[0,1,2].map(i => choice(S('trim'+i), b.trim === i, () => { b.trim = i; }))),
+      el('h3', {}, S('closet', this.bestWishes)), group('hats', ...[0,3,12].map((n,i) =>
+        choice(S('hat'+i) + (this.bestWishes<n ? ' 🔒 '+n : ''), w.outfit === i, () => { w.outfit = i; }, this.bestWishes<n))));
   }
 
   // Player actions ----------------------------------------------------------

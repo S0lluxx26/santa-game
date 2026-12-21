@@ -6,6 +6,10 @@ import { ROLES } from './world.js';
 import { LOOKS, layout, loadModels, merge, solid } from './scenery.js';
 import { GiftBurst, Particles } from './effects.js';
 
+const SITES = [[3.6,2.8],[4.5,3.2],[4.5,2.1],[-3.5,2.8],[3.35,3.3],[3.6,2.7]];
+const TRIMS = [[],[0x73dcff,0xf1fcff],[0xff72c4,0x92ff89]].map(pair => pair.map(c => new THREE.Color(c)));
+const COATS = [0xffffff,0x158eea,0x913bd5].map(hex => new THREE.Color(hex));
+
 export const ITEM_KEYS = ['herbs', 'pinecone', 'hide', 'snow', 'yam', 'ice', 'acorn', 'chestnut', 'pumpkin', 'maple', 'straw',
   'fish', 'clams', 'pearl', 'salt', 'melon', 'lily', 'down', 'wood', 'water', 'sand', 'coconut', 'glass', 'cactus'];
 export const ITEMS = data.branches.flatMap(branch => branch.items.map(item => item.name));
@@ -248,6 +252,40 @@ export class View {
     }
     this.gifts = new GiftBurst(this.scene, models, solid());
     this.#seaThings();
+    try {
+      const parts = await loadModels('assets/village.bin');
+      this.villageMaterial = solid();
+      this.deer = parts.deer.geometry;
+      this.hats = [null, parts.frost.geometry, parts.royal.geometry];
+      this.places.forEach((place, i) => {
+        const [x, y] = SITES[i];
+        const site = place.site = new THREE.Group();
+        site.position.copy(RIGHT).multiplyScalar(x).addScaledVector(NORTH,y);
+        site.rotation.y = -Math.PI / 4 + .24;
+        place.root.add(site);
+        for (const key of ['lodge','wing','tower']) site.add(new THREE.Mesh(parts[key].geometry,this.villageMaterial));
+        const locations = [];
+        for (const x of [-2.6,2.6,-3.6,3.6,-4.6,4.6,-5.6,5.6]) {
+          const y = -5.1 + .066*x*x;
+          if (place.spec.items.some(({offset:[u,v]}) => Math.hypot(x-u,y-v)<1.55)) continue;
+          locations.push(RIGHT.clone().multiplyScalar(x).addScaledVector(NORTH,y));
+        }
+        place.lanterns = new THREE.InstancedMesh(parts.lantern.geometry,this.villageMaterial,locations.length);
+        locations.forEach((spot,j) => place.lanterns.setMatrixAt(j,new THREE.Matrix4().makeScale(.75,.75,.75).setPosition(spot)));
+        place.root.add(place.lanterns);
+      });
+    } catch (error) { console.warn('Optional village models unavailable',error); }
+  }
+
+  #village(branch, place) {
+    if (!place.site) return;
+    const tier = branch.village;
+    place.site.visible = branch.unlocked && tier > 0 && !this.contacting;
+    place.site.children[1].visible = tier >= 2;
+    place.site.children[2].visible = tier >= 3;
+    place.site.scale.setScalar(.88 + Math.min(branch.builds, 12)*.025);
+    place.lanterns.count = Math.min(place.lanterns.instanceMatrix.count, branch.builds);
+    place.lanterns.visible = place.site.visible;
   }
 
   #glowAt(parent, spot, size, hex) {
@@ -304,10 +342,11 @@ export class View {
   }
   #animateLights(branch, place, step) {
     if (!place.lights) return;
-    const lit = branch.unlocked ? Math.min(LIGHTS, branch.lifetimeCompleted) : 0;
+    const lit = branch.unlocked ? Math.min(LIGHTS, branch.lifetimeCompleted + (branch.trim ? 8 : 0)) : 0;
     place.lights.forEach((light, i) => {
       light.visible = i < lit && !this.contacting;
       if (!light.visible) return;
+      light.material.color.copy(branch.trim ? TRIMS[branch.trim][i%2] : BULBS[i%BULBS.length]);
       // A new light grows in softly; then all lights glow gently.
       light.userData.grow = Math.min(1, light.userData.grow + 1 / 40);   // also while the game waits
       const glow = this.calm ? 1 : .82 + .18 * Math.sin(this.time * 1.1 + i * 2.3);
@@ -634,6 +673,18 @@ export class View {
     worker.shadow = this.#picture(this.glow, -5);
     worker.shadow.quaternion.copy(FLAT);
     worker.person = this.#picture(this.texture(`people/santa${1 + Math.floor(Math.random() * 4)}.webp`), 0, body);
+    // Dye only saturated red fabric, leaving faces and snow trim untouched.
+    worker.coat = { value: COATS[0] };
+    worker.person.material.onBeforeCompile = shader => {
+      shader.uniforms.coat = worker.coat;
+      shader.fragmentShader = 'uniform vec3 coat;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        if (coat.g < 0.99 && vMapUv.y < 0.61) {
+          vec3 c = sampledDiffuseColor.rgb;
+          float fabric = smoothstep(0.12, 0.36, c.r - max(c.g,c.b));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * coat * c.r, fabric);
+        }`);
+    };
     worker.sleigh = this.#picture(this.texture('people/sleigh.webp'), 1, body);
     worker.sleigh.visible = false;
     worker.cargo = this.#picture(this.texture('items/acorn.webp'), 4, body);
@@ -648,6 +699,30 @@ export class View {
     worker.body.position.copy(ground);
     worker.body.position.y += height;
     worker.body.scale.set(2 - stretch, stretch, 2 - stretch);
+    const outfit = this.world.outfit;
+    worker.coat.value = COATS[outfit];
+    if (this.hats && outfit && !worker.hat) {
+      worker.hat = new THREE.Mesh(this.hats[outfit], this.villageMaterial);
+      worker.hat.position.copy(UP).multiplyScalar(.48).addScaledVector(BACK,.18);
+      worker.hat.position.y += .75;
+      worker.body.add(worker.hat);
+    }
+    if (worker.hat) {
+      worker.hat.visible = !!outfit;
+      if (outfit) worker.hat.geometry = this.hats[outfit];
+    }
+    if (worker.sleigh.visible && this.deer && !worker.deer) {
+      worker.deer = new THREE.Mesh(this.deer, this.villageMaterial);
+      worker.body.add(worker.deer);
+    }
+    if (worker.deer) {
+      worker.deer.visible = worker.sleigh.visible && !this.contacting;
+      const stride = this.calm ? 0 : Math.sin(worker.step * 1.8);
+      worker.deer.position.copy(RIGHT).multiplyScalar(-flip*1.38);
+      worker.deer.position.y = .18 + stride*.09;
+      worker.deer.rotation.set(0, -Math.PI/4 + (worker.right ? 0 : Math.PI), stride*.12);
+      worker.deer.scale.setScalar(.88);
+    }
     for (const [mesh, width, tall, drop] of [[worker.person, 1.08, 1.44, 0], [worker.sleigh, 1.5, 1.5, .42]]) {
       mesh.quaternion.copy(FACING);
       mesh.rotateZ(lean * Math.PI / 180);
@@ -670,6 +745,10 @@ export class View {
   #animateCrew(branch, place, step) {
     const wanted = branch.unlocked ? branch.workers : 0;
     while (place.crew.length < wanted) place.crew.push(this.#hire(place));
+    if (wanted && place.crew[0].leader !== branch.leader) {
+      place.crew[0].leader = branch.leader;
+      place.crew[0].person.material.map = this.texture(`people/santa${branch.leader+1}.webp`);
+    }
     const radios = branch.jobs.filter(job => job.role === ROLES.radio), trips = branch.jobs.filter(job => job.role !== ROLES.radio);
     for (const worker of place.crew) if (worker.trip && !trips.includes(worker.trip)) {
       worker.trip = null;
@@ -739,7 +818,7 @@ export class View {
     const side = travelled.dot(RIGHT);
     if (Math.abs(side) > .0001) worker.right = side > 0;
     const wave = Math.sin(worker.step + worker.seed * 6), hop = Math.abs(wave);
-    if (trip.role === ROLES.delivery) this.#pose(worker, ground, .4 + wave * .08, 1, wave * 3);
+    if (trip.role === ROLES.delivery) this.#pose(worker, ground, .4 + 2.1*Math.abs(Math.sin(trip.progress*2*Math.PI)) + (this.calm ? 0 : wave*.08), 1, this.calm ? 0 : wave*3);
     else if (trip.gathering) this.#pose(worker, ground, 0, .9 + hop * .16, 0);
     else this.#pose(worker, ground, hop * .16, .93 + Math.min(1, hop * 2.5) * .09, wave * 6);
     worker.cargo.visible = trip.carrying && !this.contacting;
@@ -796,6 +875,7 @@ export class View {
     this.#animateWeather();
     this.#ambient(step);
     this.places.forEach((place, i) => {
+      this.#village(this.world.branches[i], place);
       this.#animateParty(place, step);
       this.#animateLights(this.world.branches[i], place, step);
       this.#animateCrew(this.world.branches[i], place, step);

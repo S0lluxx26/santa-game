@@ -140,6 +140,8 @@ export class Branch {
     this.nextNode = 0;
     this.perks = perksOf([]);
     this.helpers = { deliver: false, ask: false, store: false };
+    this.leader = 0;
+    this.trim = 0;
     this.targets = {};              // material -> how many to keep in stock
   }
   helped(kind) { return this.helpers[kind] || (kind === 'deliver' && this.perks.autoSend > 0); }
@@ -148,9 +150,11 @@ export class Branch {
   #stats(type) { return levels[this.upgrades[type]]; }
   get workers() { return this.#stats(UPGRADES.workers).workers + this.perks.workers; }
   get storage() { return this.#stats(UPGRADES.storage).storage; }
-  get harvestSeconds() { return this.#stats(UPGRADES.speed).harvestSeconds * this.perks.gather; }
+  get builds() { return this.upgrades.reduce((sum, n) => sum + n, 0); }
+  get village() { return this.builds >= 6 ? 3 : this.builds >= 3 ? 2 : this.builds ? 1 : 0; }
+  get harvestSeconds() { return this.#stats(UPGRADES.speed).harvestSeconds * this.perks.gather * (this.leader === 1 ? .8 : 1); }
   get groundSpeed() { return (this.#stats(UPGRADES.groundSpeed).groundSpeed || 3) * this.perks.ground; }
-  get flightSpeed() { return (this.#stats(UPGRADES.flightSpeed).flightSpeed || 9) * this.perks.flight; }
+  get flightSpeed() { return (this.#stats(UPGRADES.flightSpeed).flightSpeed || 9) * this.perks.flight * (this.leader === 2 ? 1.2 : 1); }
   get wishCapacity() { return (this.#stats(UPGRADES.wishCapacity).wishCapacity || 1) + this.perks.wishCapacity; }
   get totalAssigned() { return this.assigned[0] + this.assigned[1] + this.assigned[2]; }
   get completed() { return count(this.missions, w => w.complete); }
@@ -215,13 +219,16 @@ const priceOf = branch => data.prices[branch.stage - 1];
 const missionCount = year => data.years.filter(([y]) => y <= year).sort((a, b) => b[0] - a[0])[0][1];
 
 export class World {
-  #listeners = { changed: [], gold: [], warning: [], weather: [], streak: [] };
+  #listeners = { changed: [], gold: [], warning: [], weather: [], streak: [], prize: [] };
 
   // random() returns a number from 0 up to 1.
   constructor(difficulty = DIFFICULTY.normal, random = Math.random, mode = 'story') {
     this.random = random;
     this.mode = mode;
     this.day = 0;                  // the date of a daily challenge
+    this.dailyPaid = false;
+    this.outfit = 0;
+    this.rescues = 0;
     this.finalYear = modes[mode].years;
     this.picked = [];              // gift cards
     this.perks = perksOf([]);
@@ -338,14 +345,36 @@ export class World {
     const places = this.branches.filter(b => b.unlocked).map(b => b.stage - 1), kinds = Object.keys(eventKinds);
     const amount = this.rotation === 0 ? 0 : this.rotation < this.finalYear / 2 ? 1 : 2, day = this.yearSeconds / 365;
     for (let i = 0; i < amount; i++) {
-      const kind = kinds.splice(Math.floor(this.random() * kinds.length), 1)[0];
+      const roll = Math.floor(this.random() * kinds.length);
+      const kind = kinds.splice(this.rotation === 1 && i === 0 ? kinds.indexOf('storm') : roll, 1)[0];
       const branch = places[Math.floor(this.random() * places.length)];
       const from = this.rotation * this.yearSeconds + (45 + i * 130 + Math.floor(this.random() * 60)) * day;
       this.events.push({ kind, branch, from, to: from + eventKinds[kind].days * day, told: 0 });
     }
   }
   eventAt(branch, kind) {
-    return this.events.some(e => e.kind === kind && e.branch === branch.stage - 1 && this.now >= e.from && this.now < e.to);
+    return this.events.some(e => !e.rescued && e.kind === kind && e.branch === branch.stage - 1 && this.now >= e.from && this.now < e.to);
+  }
+  get storm() {
+    return this.events.find(e => e.kind === 'storm' && !e.rescued && this.now >= e.from && this.now < e.to);
+  }
+  rescue() {
+    const event = this.storm;
+    if (!event || this.over) return false;
+    const b = this.branches[event.branch], item = b.items[0];
+    if (!b.stock(item)) return false;
+    b.take(item);
+    event.rescued = true;
+    event.told = 3;
+    this.rescues++;
+    this.#prize('rescued', 35);
+    return true;
+  }
+  get dailyGoal() { return 3 + this.day % 3; }
+  #prize(key, amount) {
+    this.gold += amount;
+    this.totalEarned += amount;
+    this.#emit('prize', key, amount);
   }
   #tellEvents() {
     for (const e of this.events) {
@@ -367,9 +396,14 @@ export class World {
   // Planning ahead ----------------------------------------------------------
 
   // The letters that arrive next, with their dates: { spec, branch, at, extra }.
+  get goldenSlot() {
+    const total = Math.round(modes[this.mode].wishes[this.rotation] * wishRate[this.difficulty]);
+    return Math.max(this.extraArrivals, Math.floor(total / 2));
+  }
   get letters() {
     if (this.nextArrival === Infinity) return [];
-    return this.coming.map((letter, i) => ({ ...letter, at: this.nextArrival + i * this.arrivalInterval, extra: this.arrivalsRemaining - i <= this.extraArrivals }));
+    return this.coming.map((letter, i) => ({ ...letter, at: this.nextArrival + i * this.arrivalInterval,
+      golden: this.arrivalsRemaining - i - 1 === this.goldenSlot, extra: this.arrivalsRemaining - i <= this.extraArrivals }));
   }
   #lookAhead() {
     if (!rules.plan) return;
@@ -569,6 +603,8 @@ export class World {
         continue;
       }
       const branch = letter?.branch ?? this.#receiver(), wish = { spec, extra, accepted: false, complete: false };
+      // One special letter per year. Keep the seeded draw sequence unchanged.
+      wish.golden = announced && this.arrivalsRemaining === this.goldenSlot;
       if (rules.plan) wish.due = this.now + this.readySeconds(branch, spec);
       branch.missions.push(wish);
     }
@@ -908,7 +944,9 @@ export class World {
     const key = UPGRADE_KEYS[type], level = branch.level(type);
     const { workers, wishCapacity, flight, ground, gather } = this.perks;
     const real = { workers: v => v + workers, wishCapacity: v => v + wishCapacity, flightSpeed: v => v * flight, groundSpeed: v => v * ground, harvestSeconds: v => v * gather }[key];
-    return [levels[level][key], levels[level + 1][key]].map(real ?? (v => v));
+    const factor = type === UPGRADES.speed && branch.leader === 1 ? .8 :
+      type === UPGRADES.flightSpeed && branch.leader === 2 ? 1.2 : 1;
+    return [levels[level][key], levels[level + 1][key]].map(v => (real ? real(v) : v) * factor);
   }
 
   upgrade(branch, type) {
@@ -922,7 +960,8 @@ export class World {
 
   // Missing items are priced at the branch that can make them.
   reward(branch, wish) {
-    const mission = wish.spec, times = (wish.extra ? rules.bonusPay + this.perks.bonusPay : 1) * this.perks.gold * (this.eventAt(branch, 'festival') ? eventKinds.festival.pay : 1);
+    const mission = wish.spec, times = (wish.extra ? rules.bonusPay + this.perks.bonusPay : 1) * this.perks.gold *
+      (this.eventAt(branch, 'festival') ? eventKinds.festival.pay : 1) * (wish.golden ? 2 : 1);
     if (mission.id in data.rewards) return Math.round(data.rewards[mission.id] * times);
     let total = 0;
     for (const [item, amount] of groupItems(mission.required))
@@ -961,6 +1000,10 @@ export class World {
       for (const item of wish.spec.required) branch.take(item);
       wish.complete = true;
       branch.lifetimeCompleted++;
+      if (this.mode === 'daily' && !this.dailyPaid && this.lifetimeCompleted >= this.dailyGoal) {
+        this.dailyPaid = true;
+        this.#prize('dailyPrize', 50);
+      }
       completed = true;
       this.recentCompleted.push(wish.spec.id);
       if (this.recentCompleted.length > 5) this.recentCompleted.shift();
@@ -981,6 +1024,7 @@ export class World {
     // Everything Unity does not know is kept apart, so its own fields stay the same.
     const web = !rules.cards ? {} : { web: {
       mode: this.mode, day: this.day, picked: [...this.picked], cardOffer: this.cardOffer && [...this.cardOffer], events: this.events.map(e => ({ ...e })),
+      dailyPaid: this.dailyPaid, rescues: this.rescues, outfit: this.outfit,
       streak: this.streak, bestStreak: this.bestStreak, lastDone: this.streak ? this.lastDone : -1, perfectYears: this.perfectYears, bonusDone: this.bonusDone,
       yearDone: [...this.yearDone], yearEarned: this.yearEarned, random: this.random.state?.() ?? -1,
       ...(rules.plan ? { coming: this.coming.map(l => ({ id: l.spec.id, branch: l.branch.stage - 1 })), timed: this.timed, ready: this.ready, yearReady: this.yearReady } : {}) } };
@@ -999,9 +1043,10 @@ export class World {
       recentCompleted: [...this.recentCompleted], recentCategories: [...this.recentCategories],
       branches: this.branches.map(b => ({
         id: b.id, unlocked: b.unlocked, lifetimeCompleted: b.lifetimeCompleted, nextNode: b.nextNode,
+        leader: b.leader, trim: b.trim,
         upgrades: [...b.upgrades], assigned: [...b.assigned],
         stock: allItems.filter(item => b.stock(item)).map(item => ({ item, origins: [...b.stocked.get(item)] })),
-        wishes: b.missions.map(w => ({ id: w.spec.id, extra: w.extra, accepted: w.accepted, complete: w.complete,
+        wishes: b.missions.map(w => ({ id: w.spec.id, extra: w.extra, golden: !!w.golden, accepted: w.accepted, complete: w.complete,
           ...(w.due === undefined ? {} : { due: w.due, ready: !!w.ready }) })),
         ...(rules.plan ? { targets: { ...b.targets } } : {}), ...(rules.helpers ? { helpers: Object.keys(b.helpers).filter(kind => b.helpers[kind]) } : {})
       })),
@@ -1062,6 +1107,9 @@ export class World {
     if (save.web) {
       const { web } = save, known = list => { if (!list.every(id => cards[id])) throw new Error('Unknown card in save data.'); return [...list]; };
       this.day = whole(web.day ?? 0);
+      this.dailyPaid = !!web.dailyPaid;
+      this.rescues = whole(web.rescues ?? 0);
+      this.outfit = whole(web.outfit ?? 0, 0, 2);
       this.picked = known(web.picked);
       this.cardOffer = web.cardOffer && known(web.cardOffer);
       this.events = web.events.map(e => { if (!eventKinds[e.kind] || !this.branches[e.branch]) throw new Error('Unknown event in save data.'); return { ...e }; });
@@ -1074,6 +1122,8 @@ export class World {
     for (const saved of save.branches) {
       const branch = branchOf(saved.id);
       branch.unlocked = !!saved.unlocked;
+      branch.leader = whole(saved.leader ?? 0, 0, 2);
+      branch.trim = whole(saved.trim ?? 0, 0, 2);
       branch.lifetimeCompleted = whole(saved.lifetimeCompleted);
       branch.nextNode = whole(saved.nextNode);
       if (saved.upgrades.length !== 7) throw new Error('Damaged save data.');
@@ -1086,7 +1136,7 @@ export class World {
       for (const [item, amount] of Object.entries(saved.targets ?? {})) if (branch.makes(item) && plan.targets.includes(amount) && amount) branch.targets[item] = amount;
       branch.missions = saved.wishes.map(w => {
         if (!missionById.has(w.id)) throw new Error('Unknown wish in save data.');
-        return { spec: missionById.get(w.id), extra: !!w.extra, accepted: !!w.accepted, complete: !!w.complete,
+        return { spec: missionById.get(w.id), extra: !!w.extra, golden: !!w.golden, accepted: !!w.accepted, complete: !!w.complete,
           ...(Number.isFinite(w.due) ? { due: w.due, ready: !!w.ready } : {}) };
       });
     }

@@ -399,6 +399,27 @@ header::before { content: ""; position: absolute; left: .3rem; right: .3rem; top
 .ready-goal { position: relative; height: .26rem; border-radius: .13rem; background: #dfe6d8; margin: .14rem 0 .5rem; } .ready-goal span { display: block; height: 100%; border-radius: .13rem; background: linear-gradient(#ffd96a, #f0a92e); }
 .ready-goal i { position: absolute; top: 0; height: 100%; border-left: .03rem solid var(--green); font: bold .2rem/1 sans-serif; padding-top: .3rem; color: #b27a00; white-space: nowrap; }
 .plan .ready-count { font-weight: bold; color: var(--green); }
+.plan .heading { flex-wrap: wrap; }
+.plan .heading button, .village button, .rescue, .village-link { min-height: 44px; font-size: max(14px,.24rem); }
+.village .choices-row { display:flex; flex-wrap:wrap; gap:7px; }
+.village button { flex: 1 1 25%; padding: 6px 10px; font-weight:bold; }
+.village button.paper { color:var(--ink); background:#fff; border:1px solid #b8cabe; }
+.village button:disabled { opacity:.65; }
+.village .captains button { display:flex; align-items:center; text-align:left; gap:8px; }
+.village button img { width:38px; }
+.village h3 { font-size:max(16px,.28rem); }
+.storm-task, .plan .build-track, .upgrades .build-track { padding:10px; font-size:max(14px,.24rem); border-radius:10px; background:#ffedb9; margin:10px 0; }
+.storm-task { display:flex; align-items:center; gap:12px; background:#d1eaff; }
+.storm-task button { flex:none; max-width:42%; }
+.cards .golden { --tint:#ffe8a3; border-color:#edaa25; }
+.gold-label { color:#854300; font-size:max(14px,.24rem); }
+.chip, .rescue { max-width:85vw; }
+@media(max-width:620px) {
+  .village .captains button { flex-basis:100%; }
+  .village button img { width:28px; }
+  .plan .heading { position:sticky; top:0; background:var(--paper); z-index:1; padding-bottom:5px; }
+  .village .locations button { flex-basis:40%; }
+}
 .elf-names { display: grid; grid-template-columns: repeat(3, 1fr); gap: .1rem; margin: .08rem 0 .12rem; } .elf-names > span { display: flex; align-items: center; gap: .1rem; font-size: .21rem; line-height: 1.2; } .elf-names img { width: .56rem; flex: none; } .elf-names span span { display: grid; } .elf-names small { font-size: .18rem; opacity: .85; }
 .plan-islands { display: grid; grid-template-columns: 1fr 1fr; gap: .12rem; }
 .plan-island.card { cursor: default; background: var(--tint); transform: none; } .plan-name { display: flex; align-items: center; justify-content: space-between; gap: .1rem; margin-bottom: .08rem; }
