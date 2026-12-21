@@ -12,6 +12,9 @@ export const rules = {
   bonusPay: 2,               // bonus wishes pay this many times the normal gold
   bonusByChoice: true,       // normal wishes are accepted first, bonus wishes one at a time
   autoAssign: true,          // a new worker gets a job at once
+  // Any free worker does any job, so there is no staff screen. Gathering by itself always leaves one
+  // worker free, so a request or a delivery never has to wait for the gatherers.
+  anyJob: true,
   // A missed normal wish costs trust whether it was accepted or not, so accepting it is no real choice.
   // Normal wishes are taken as soon as there is room; only bonus wishes (×2) wait for the player.
   autoAccept: true,

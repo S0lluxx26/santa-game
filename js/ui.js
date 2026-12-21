@@ -1,4 +1,6 @@
 // All screens, buttons and labels. They are normal HTML on top of the three.js map.
+import { magic } from './magic.js';
+import { garland } from './garland.js';
 import { World, ROLES, UPGRADES, groupItems, seeded } from './world.js';
 import { missions } from './data.js';
 import { rules, streak as chain } from './balance.js';
@@ -34,15 +36,15 @@ const COACH = [
   '소원이 도착했어요! 나무 옆의 빨간 ! 를 눌러 수락하세요.',
   '재료가 필요해요. 나무 옆에 서 있는 직원을 클릭하세요. (휴대폰: 탭)',
   '이제 빛나는 재료를 우클릭하세요. (휴대폰: 탭) 아래 버튼을 눌러도 돼요.',
-  '잘했어요! 채취 담당 직원은 필요한 재료를 알아서 모아요. 재료가 다 모이면 소원이 이루어져요.',
-  '소원을 이루고 골드를 받았어요! 나무를 클릭하세요. 여기에서 업그레이드와 직원 배치를 할 수 있어요.'];
+  '잘했어요! 직원들이 필요한 재료를 알아서 모아요. 재료가 다 모이면 소원이 이루어져요.',
+  '소원을 이루고 골드를 받았어요! 나무를 클릭하세요. 여기에서 지부를 업그레이드할 수 있어요.'];
 const CONTACT_TUTORIAL = [
   '새 지부가 열렸어요! 지부마다 다른 재료가 있어요. 다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)',
   '부탁한 재료가 준비되면 그 지부에 빨간 배송 버튼이 나타나요. 버튼을 누르거나 그 지부의 직원을 직접 보내세요.'];
 const UPGRADE_TUTORIAL = ['이곳에서 채취 속도, 지상 속도, 공중 속도, 직원 수와 소원 수용량을 골드로 업그레이드할 수 있어요.'];
 const GUIDE = [
   '나무 옆의 빨간 ! 를 눌러 소원을 수락하세요.',
-  '채취 직원이 필요한 재료를 자동으로 모아요. 직원을 클릭하고 재료를 우클릭하면 직접 시킬 수도 있어요. (휴대폰: 탭)',
+  '직원들이 필요한 재료를 자동으로 모아요. 직원을 클릭하고 재료를 우클릭하면 직접 시킬 수도 있어요. (휴대폰: 탭)',
   '나무를 누르고 업그레이드를 골라 지부를 더 빠르게 만드세요. 골드가 필요해요.',
   '다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)',
   '요청한 재료가 준비되면 생산 지부의 배송 버튼을 누르세요.',
@@ -321,10 +323,10 @@ export class Screens {
       } else if (contact && branch.unlocked) {
         const y = home.y + 40 * scale, size = this.compact ? .9 : 1 / zoom;
         if (branch === selected) {
-          write(label.radioText, `${branch.active(ROLES.radio)}/${branch.assigned[ROLES.radio]}`);
+          write(label.radioText, rules.anyJob ? `${branch.free}/${branch.workers}` : `${branch.active(ROLES.radio)}/${branch.assigned[ROLES.radio]}`);
           put(label.radio, home.x, y, size);
         } else {
-          write(label.target, `${T(branch.name)}  ${branch.totalAssigned}/${F('{0}명', branch.workers)}\n${T('소원')} ${branch.acceptedCount}/${branch.wishCapacity}`);
+          write(label.target, `${T(branch.name)}  ${rules.anyJob ? branch.free : branch.totalAssigned}/${F('{0}명', branch.workers)}\n${T('소원')} ${branch.acceptedCount}/${branch.wishCapacity}`);
           label.target.classList.toggle('chosen', !!this.drag?.chosen?.includes(branch));
           put(label.target, home.x, y, size);
         }
@@ -393,7 +395,7 @@ export class Screens {
     write(this.contactCancel, T('취소'));
     this.taskCancel.ariaLabel = T('취소');
     write(this.coachSkip, T('건너뛰기'));
-    write(this.vacationHint, T('업무는 쉬어요. 업그레이드와 직원 배치를 하기 좋은 시간이에요!'));
+    write(this.vacationHint, T('업무는 쉬어요. 업그레이드를 하기 좋은 시간이에요!'));
     write(this.skipButton, T('휴가 스킵'));
     this.pauseButton.ariaLabel = T('일시정지');
     show(this.contactBar, contact);
@@ -485,15 +487,15 @@ export class Screens {
       panel.replaceChildren(el('b.locked', {}, this.#unlockText(branch)));
     } else if (menu === 'tree') {
       panel.className = 'tree-menu paper actions';
-      panel.replaceChildren(
+      panel.replaceChildren(...[
         button(T('업그레이드'), 'green', () => this.#setMenu('upgrade')),
-        button(T('직원 배치'), 'green', () => this.#setMenu('assign')),
+        rules.anyJob ? null : button(T('직원 배치'), 'green', () => this.#setMenu('assign')),
         button(T('교신 명령'), 'green', () => {
           if (!this.world.branches.some(other => other !== branch && other.unlocked)) return this.#notify(T('다른 지부를 먼저 해금하세요.'));
           this.listOpen = false;
           this.view.showAll();
           this.#setMenu('contact');
-        }));
+        })].filter(Boolean));
     } else {
       panel.className = 'tree-menu paper staff';
       const change = (role, step) => {
@@ -747,8 +749,8 @@ export class Screens {
     const away = branch => { const point = view.home(branch.stage - 1, 1.5); return Math.hypot(point.x - drag.x, point.y - drag.y); };
     drag.order = drag.order.filter(inside);
     for (const branch of world.branches.filter(inside).sort((a, b) => away(a) - away(b))) if (!drag.order.includes(branch)) drag.order.push(branch);
-    const free = Math.min(selected.assigned[ROLES.radio] - selected.active(ROLES.radio), selected.workers - selected.jobs.length);
-    drag.chosen = drag.order.slice(0, Math.max(0, free));
+    const free = selected.spare(ROLES.radio);
+    drag.chosen = drag.order.slice(0, free);
   }
 
   #endDrag(send) {
@@ -918,7 +920,8 @@ export class Screens {
       el('b', {}, S('mode_' + id)), el('small', {}, S(`mode_${id}_info`))));
     const korean = settings.language === 0;
     const start = el('button.start', { onclick: () => this.#newGame() }, korean ? el('img', { src: 'assets/ui/start-ko.webp', alt: T('게임 시작') }) : el('span', {}, T('게임 시작')));
-    this.titleScreen = this.#window('title', el('.picture'), settings.calm ? null : el('.snowfall'),
+    // Three rows, so nothing covers the picture: the top bar, the whole picture, then the buttons.
+    this.titleScreen = this.#window('title', el('.backdrop'), el('.stage', {}, el(settings.calm ? '.frame.still' : '.frame', {}, el('.picture'), garland())), settings.calm ? null : el('.snowfall'), settings.calm ? null : magic(),
       el('.languages', {}, ...languages),
       el('.corner', {}, button(T('설정'), 'dark', () => this.#settings()), button(T('게임 방법'), 'green', () => this.#guide()), button('★ ' + S('records'), 'green', () => this.#records())),
       el('.choices', {},

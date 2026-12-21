@@ -182,7 +182,12 @@ export class Branch {
   // Work the player ordered directly is done by any free worker, so it does not use up a role.
   active(role) { return count(this.jobs, job => job.role === role && !job.byHand); }
   get free() { return this.workers - this.jobs.length; }
-  available(role) { return this.jobs.length < this.workers && this.assigned[role] - this.active(role) > 0; }
+  // How many more workers could start this job now.
+  spare(role) {
+    const limit = !rules.anyJob ? this.assigned[role] : role === ROLES.gathering ? this.workers - 1 : this.workers;
+    return Math.max(0, Math.min(this.free, limit - this.active(role)));
+  }
+  available(role) { return this.spare(role) > 0; }
   // New workers start where the fewest people work.
   fillJobs() {
     while (this.totalAssigned < this.workers) this.assigned[[2, 1, 0].sort((a, b) => this.assigned[a] - this.assigned[b])[0]]++;

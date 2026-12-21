@@ -61,16 +61,16 @@ const WEB_TEXTS = {
     '次は光っている材料を右クリックしましょう。（スマホ：タップ）下のボタンでもできます。',
     'Now right-click a glowing material. (Phone: tap) You can also use the buttons below.',
     'Giờ nhấp chuột phải vào nguyên liệu đang sáng. (Điện thoại: chạm) Bạn cũng có thể dùng các nút bên dưới.'],
-  '잘했어요! 채취 담당 직원은 필요한 재료를 알아서 모아요. 재료가 다 모이면 소원이 이루어져요.': [
-    '做得好！采集员工会自动收集所需材料。材料齐了，心愿就会实现。',
-    '上手です！採取担当は必要な材料を自動で集めます。材料がそろうと願いがかないます。',
-    'Well done! Gathering staff also collect what is needed by themselves. When all materials are home, the wish comes true.',
-    'Giỏi lắm! Nhân viên thu thập cũng tự lấy những thứ cần. Khi đủ nguyên liệu, điều ước thành hiện thực.'],
-  '소원을 이루고 골드를 받았어요! 나무를 클릭하세요. 여기에서 업그레이드와 직원 배치를 할 수 있어요.': [
-    '心愿实现了，你得到了金币！点击树，可以在这里升级和分配员工。',
-    '願いがかない、ゴールドをもらいました！木をクリックしましょう。ここで強化とスタッフの配置ができます。',
-    'Wish granted, and you earned gold! Click the tree. Here you can buy upgrades and change staff.',
-    'Điều ước đã thành và bạn nhận được vàng! Nhấp vào cây. Tại đây bạn có thể nâng cấp và phân công nhân viên.'],
+  '잘했어요! 직원들이 필요한 재료를 알아서 모아요. 재료가 다 모이면 소원이 이루어져요.': [
+    '做得好！员工会自动收集所需材料。材料齐了，心愿就会实现。',
+    '上手です！スタッフは必要な材料を自動で集めます。材料がそろうと願いがかないます。',
+    'Well done! Your workers also collect what is needed by themselves. When all materials are home, the wish comes true.',
+    'Giỏi lắm! Nhân viên cũng tự lấy những thứ cần. Khi đủ nguyên liệu, điều ước thành hiện thực.'],
+  '소원을 이루고 골드를 받았어요! 나무를 클릭하세요. 여기에서 지부를 업그레이드할 수 있어요.': [
+    '心愿实现了，你得到了金币！点击树，可以在这里升级分部。',
+    '願いがかない、ゴールドをもらいました！木をクリックしましょう。ここで支部を強化できます。',
+    'Wish granted, and you earned gold! Click the tree. Here you can upgrade the branch.',
+    'Điều ước đã thành và bạn nhận được vàng! Nhấp vào cây. Tại đây bạn có thể nâng cấp chi nhánh.'],
   '새 지부가 열렸어요! 지부마다 다른 재료가 있어요. 다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)': [
     '新分部开放了！每个分部有不同的材料。需要其他分部的材料时，点击员工，再右键点击那个分部。（手机：轻触）',
     '新しい支部が開きました！支部ごとに材料が違います。ほかの支部の材料が必要なら、スタッフをクリックしてその支部を右クリックしましょう。（スマホ：タップ）',
@@ -81,11 +81,13 @@ const WEB_TEXTS = {
     '頼んだ材料がそろうと、その支部に赤い配送ボタンが出ます。ボタンを押すか、その支部のスタッフを直接送りましょう。',
     'When the materials are ready, a red delivery button appears at that branch. Press it, or send one of its workers yourself.',
     'Khi nguyên liệu sẵn sàng, nút giao hàng màu đỏ hiện ở chi nhánh đó. Nhấn nút, hoặc tự cử nhân viên ở đó đi giao.'],
-  '채취 직원이 필요한 재료를 자동으로 모아요. 직원을 클릭하고 재료를 우클릭하면 직접 시킬 수도 있어요. (휴대폰: 탭)': [
-    '采集员工会自动收集所需材料。你也可以点击员工，再右键点击材料来下令。（手机：轻触）',
-    '採取担当は必要な材料を自動で集めます。スタッフをクリックして材料を右クリックすると、直接指示もできます。（スマホ：タップ）',
-    'Gathering staff collect what is needed by themselves. You can also click a worker, then right-click a material. (Phone: tap)',
-    'Nhân viên thu thập tự lấy những thứ cần. Bạn cũng có thể nhấp vào nhân viên rồi nhấp chuột phải vào nguyên liệu. (Điện thoại: chạm)'],
+  '업무는 쉬어요. 업그레이드를 하기 좋은 시간이에요!': [
+    '工作暂停，正好可以升级！', '作業はお休み。強化のチャンスです！', 'Work is paused. A good time to upgrade!', 'Công việc tạm nghỉ. Đây là lúc tốt để nâng cấp!'],
+  '직원들이 필요한 재료를 자동으로 모아요. 직원을 클릭하고 재료를 우클릭하면 직접 시킬 수도 있어요. (휴대폰: 탭)': [
+    '员工会自动收集所需材料。你也可以点击员工，再右键点击材料来下令。（手机：轻触）',
+    'スタッフは必要な材料を自動で集めます。スタッフをクリックして材料を右クリックすると、直接指示もできます。（スマホ：タップ）',
+    'Your workers collect what is needed by themselves. You can also click a worker, then right-click a material. (Phone: tap)',
+    'Nhân viên tự lấy những thứ cần. Bạn cũng có thể nhấp vào nhân viên rồi nhấp chuột phải vào nguyên liệu. (Điện thoại: chạm)'],
   '다른 지부의 재료가 필요하면 직원을 클릭하고 그 지부를 우클릭하세요. (휴대폰: 탭)': [
     '需要其他分部的材料时，点击员工，再右键点击那个分部。（手机：轻触）',
     'ほかの支部の材料が必要なら、スタッフをクリックしてその支部を右クリックしましょう。（スマホ：タップ）',
