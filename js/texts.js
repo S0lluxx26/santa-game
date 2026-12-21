@@ -1,7 +1,9 @@
 // Texts of the web version: Korean, Chinese, Japanese, English, Vietnamese.
 import { journalLines } from './journal-text.js';
+import { lessonLines } from './lesson-text.js';
 export const lines = {
   ...journalLines,
+  ...lessonLines,
   routeStock: ['보유 {0} · 진행 중인 소원 {1}개 필요 · 다음 편지 {2}개 필요','库存 {0} · 当前心愿需要 {1} · 后续来信需要 {2}','在庫 {0} · 受注分 {1} · 次の手紙 {2}','In stock {0} · Active wishes need {1} · Upcoming letters need {2}','Kho {0} · Đang cần {1} · Thư sắp tới cần {2}'],
   starRoute: ['별빛 길','星光航线','星の航路','Starlight route','Tuyến sao'],
   offerLight: ['크리스마스 전까지 {0} 2개를 나눠 주세요. 소원에 쓸 재료가 줄어요.','圣诞节前分享2份{0}。库存也用于实现心愿。','クリスマスまでに{0}を2個分けよう。願いに使う在庫も減ります。','Share 2 {0} before Christmas. These come from your wish supplies.','Chia sẻ 2 {0} trước Giáng sinh từ kho dành cho điều ước.'],

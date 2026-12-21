@@ -36,11 +36,19 @@ The files must come from a web server, so double-clicking `index.html` is not en
 
 Then open the address it prints.
 
-Run both game logic suites with Node.js 22.12 or newer using `npm test`.
+Run the game logic and tutorial tests with Node.js 22.12 or newer using `npm test`.
 
-The first wish has guided buttons for selecting a worker, gathering a material and opening the tree.
-On later wishes, use **Gather** on a card to put an idle worker on a missing local material.
-The star timer shows the bonus for completing another wish before the combo expires.
+## Your first Christmas
+
+1. Choose **Try the first wish** or skip the tutorial. The clock waits while you choose a worker and a material. The team gathers the rest.
+2. After the first wish, Story players can learn a skill or save the point for later. In Short and Daily, the guide goes straight to **Plan**.
+3. Open **Plan** using the star calendar. Check the next letters and optionally keep a material in stock. Workers refill it as you use it.
+4. For supplies from another island, open **Wishes** on a phone or use the card on the right on a computer. Choose **Ask for materials**, then **Deliver now** when ready.
+
+The gold bar is an early payment bonus. The star timer rewards a streak. You can still finish by December 25 after either timer runs out.
+Skip a bonus wish if supplies are tight. Once accepted, it counts toward the deadline.
+Open **?** to pause and read **Basics**, **Strategy** or the Story **Journal** guide.
+To replay the tutorial, choose **Try the first wish** when starting another game. Use **Continue** to keep playing your current save.
 
 ## Santa’s Journal
 

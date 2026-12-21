@@ -36,7 +36,7 @@ export const journalLines = {
   bazaarGold: ['시장 수익','集市收入','市場の収入','Market earnings','Thu từ chợ'],
   bookStock: ['보유 {0} · 여분 {1}','库存 {0} · 剩余 {1}','在庫 {0} · 余り {1}','Stock {0} · Spare {1}','Kho {0} · Dư {1}'],
   learnPoints: ['기술 포인트 {0}','技能点 {0}','スキルポイント {0}','Skill points · {0}','Điểm kỹ năng · {0}'],
-  learnNext: ['소원 {0}/{1}개 완료 시 +1 · 각 줄 왼쪽부터 1점씩','心愿 {0}/{1} 时 +1 · 每行从左学起，每项1点','願い {0}/{1} で+1 · 各列は左から1ポイントずつ','Next point at {0}/{1} wishes. Learn left to right, one point per skill.','Điểm tiếp theo khi đạt {0}/{1} điều ước. Học từ trái sang phải, mỗi kỹ năng một điểm.'],
+  learnNext: ['다음 포인트까지 소원 {0}/{1}개 완료 · 각 줄 왼쪽부터 1점씩','下一点进度：已完成{0}/{1}个心愿。每行从左学起，每项1点。','次のポイントまで願いを{0}/{1}個達成。各行は左から1ポイントずつ。','Progress to next point · {0}/{1} wishes. Learn left to right, one point per skill.','Tiến độ điểm tiếp theo · {0}/{1} điều ước. Học từ trái sang phải, mỗi kỹ năng một điểm.'],
   learnMax: ['포인트 4개를 모두 얻었어요.','已获得全部4点。','4ポイント獲得済み。','All four points earned.','Đã nhận đủ bốn điểm.'],
   skill_tools: ['도구 · 채취 시간 −15%','工具 · 采集时间 −15%','道具 · 採集時間 −15%','Tools · Gather time −15%','Dụng cụ · Thời gian thu thập −15%'],
   skill_boots: ['장화 · 걸음 속도 +25%','靴子 · 步速 +25%','ブーツ · 歩行速度 +25%','Boots · Walk speed +25%','Ủng · Tốc độ đi +25%'],

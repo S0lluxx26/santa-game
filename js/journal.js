@@ -13,7 +13,7 @@ export function entry(c) {
   return ['bookStory', S('journal')];
 }
 
-export function journal(sheet, world, tab, { el, icon, close, visit, save, celebrate, found }) {
+export function journal(sheet, world, tab, { el, icon, close, visit, save, celebrate, found, openPlan }) {
   const c = world.campaign, islands = world.branches.filter(b => b.unlocked);
   let giver = islands.find(b => c.surplus(b)) ?? islands[0];
   let receiver = islands.find(b => b !== giver);
@@ -140,6 +140,7 @@ export function journal(sheet, world, tab, { el, icon, close, visit, save, celeb
     const n = world.lifetimeCompleted, next = MILESTONES.find(x => x > n);
     const tree = el('section.skill-tree', {}, art('star.svg', el('h3', {}, S('learnPoints', c.points)),
       text(next ? S('learnNext', n, next) : S('learnMax')), el('small', {}, S('chooseOnce'))));
+    if (!c.skills.length) tree.append(el('p.book-forecast', {}, S('skillTip')));
     for (const [i, path] of PATHS.entries()) {
       const nodes = path.map(id => {
         const owned = c.skills.includes(id);
@@ -149,6 +150,9 @@ export function journal(sheet, world, tab, { el, icon, close, visit, save, celeb
       });
       tree.append(el('.skill-path', {}, el('img', { src:'assets/ui/' + ['up-gather.svg','up-fly.svg','coin.webp'][i], alt:'' }),
         nodes[0], el('b', {}, '→'), nodes[1]));
+    }
+    if (c.skills.length && world.year === 1 && world.letters.length) {
+      tree.append(el('.skill-next', {}, text(S('skillNext')), action(S('plan_short'), 'green.skill-plan', openPlan)));
     }
     return [tree];
   }
