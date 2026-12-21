@@ -277,37 +277,16 @@ export class View {
       this.scene.add(mesh);
       return { mesh, wake, x, z, phase: i * 1.7, sails: name === 'boat' };
     });
-    const puffs = this.#cloudPicture();
+    const puffs = [1, 2].map(n => this.texture(`scenes/cloud${n}.webp`));   // soft clouds made in Blender
     this.clouds = Array.from({ length: CLOUDS }, (_, i) => {
-      const mesh = this.#picture(puffs, -18);
+      const mesh = this.#picture(puffs[i % 2], -18);
       mesh.quaternion.copy(FLAT);
       mesh.scale.set((i % 2 ? -1 : 1) * (9 + i % 3 * 2), (9 + i % 3 * 2) * .8, 1);
-      mesh.material.opacity = .5;
+      mesh.material.opacity = .82;
       return { mesh, across: (i * .618) % 1, depth: (i * .754) % 1, speed: .25 + (i % 3) * .08 };
     });
   }
 
-  // A flat, soft cloud in the style of the painted islands.
-  #cloudPicture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 128;
-    const context = canvas.getContext('2d');
-    const puffs = (drop, color) => {
-      context.fillStyle = color;
-      context.beginPath();
-      for (const [x, y, r] of [[62, 80, 28], [100, 62, 38], [146, 68, 33], [184, 82, 26], [124, 86, 34], [215, 90, 15], [34, 90, 15]]) {
-        context.moveTo(x + r, y + drop);
-        context.arc(x, y + drop, r, 0, Math.PI * 2);
-      }
-      context.fill();
-    };
-    puffs(7, '#c3d4f3');
-    puffs(0, '#f2f7ff');
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
-  }
 
   // Each finished wish of a branch adds one light to its tree. Lights are never taken away.
   #lights(place, spots) {

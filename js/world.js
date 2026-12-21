@@ -1,7 +1,7 @@
 // The game rules. They follow PrototypeWorld.cs in the Unity project step by step,
 // and saved games use the same format.
 import * as data from './data.js';
-import { levels, costs, rules, modes, wishRate, cards, perksOf, events as eventKinds, streak as chain } from './balance.js';
+import { levels, costs, rules, modes, wishRate, cards, perksOf, events as eventKinds, streak as chain, plan, helpers, helperPrices, HELPER_SECONDS } from './balance.js';
 
 export const FINAL_YEAR = 8;
 // The same start number always gives the same game. state() lets a saved game go on exactly.
@@ -139,7 +139,11 @@ export class Branch {
     this.lifetimeCompleted = 0;
     this.nextNode = 0;
     this.perks = perksOf([]);
+    this.helpers = { deliver: false, ask: false, store: false };
+    this.targets = {};              // material -> how many to keep in stock
   }
+  helped(kind) { return this.helpers[kind] || (kind === 'deliver' && this.perks.autoSend > 0); }
+  target(item) { return this.targets[item] ?? 0; }
   level(type) { return this.upgrades[type]; }
   #stats(type) { return levels[this.upgrades[type]]; }
   get workers() { return this.#stats(UPGRADES.workers).workers + this.perks.workers; }
@@ -228,6 +232,10 @@ export class World {
     this.lastDone = -Infinity;
     this.perfectYears = 0;
     this.bonusDone = 0;
+    this.coming = [];              // the next letters: { spec, branch }
+    this.timed = 0;                // finished or missed wishes that had a "ready" date
+    this.ready = 0;                // how many of them were ready in time
+    this.yearReady = 0;
     this.yearDone = [];            // ids of the wishes finished this year
     this.yearEarned = 0;
     this.report = null;            // what happened up to the last Christmas
@@ -290,13 +298,21 @@ export class World {
 
   get now() { return this.workTime ?? this.elapsed; }
   // 1 to 3 stars for winning, 0 for losing.
-  get stars() { return !this.cleared ? 0 : this.lifetimeFailed === 0 ? 3 : this.lifetimeFailed <= this.finalYear / 2 ? 2 : 1; }
+  // Planning well is needed for two and three stars, never for winning.
+  get stars() {
+    if (!this.cleared) return 0;
+    const missed = this.lifetimeFailed === 0 ? 3 : this.lifetimeFailed <= this.finalYear / 2 ? 2 : 1;
+    return !rules.plan ? missed : Math.min(missed, 1 + plan.stars.filter(share => this.readyShare >= share).length);
+  }
+  get readyShare() { return this.timed ? this.ready / this.timed : 1; }
   get score() { return this.totalEarned + this.perfectYears * 100 + this.bestStreak * 20 + (this.cleared ? this.trust * 100 : 0); }
 
   // Gift cards and weather ----------------------------------------------------
 
   #offerCards() {
-    const left = Object.keys(cards).filter(id => !this.picked.includes(id) && (id !== 'heart' || this.trust <= 3));
+    const left = Object.keys(cards).filter(id => !this.picked.includes(id) && (id !== 'heart' || this.trust <= 3) &&
+      // The reindeer does the work of the delivery elves, so it is no gift for a player who has some.
+      (id !== 'helper' || count(this.branches, b => b.helpers.deliver) < 3));
     this.cardOffer = [];
     while (this.cardOffer.length < 3 && left.length) this.cardOffer.push(left.splice(Math.floor(this.random() * left.length), 1)[0]);
   }
@@ -345,6 +361,83 @@ export class World {
     return this.streak ? Math.max(0, chain.days * this.perks.streakTime - (this.now - this.lastDone) * 365 / this.yearSeconds) : 0;
   }
 
+  // Planning ahead ----------------------------------------------------------
+
+  // The letters that arrive next, with their dates: { spec, branch, at, extra }.
+  get letters() {
+    if (this.nextArrival === Infinity) return [];
+    return this.coming.map((letter, i) => ({ ...letter, at: this.nextArrival + i * this.arrivalInterval, extra: this.arrivalsRemaining - i <= this.extraArrivals }));
+  }
+  #lookAhead() {
+    if (!rules.plan) return;
+    while (this.coming.length < Math.min(plan.letters, this.arrivalsRemaining)) {
+      const spec = this.#choose(true, true);
+      if (!spec) return;
+      this.coming.push({ spec, branch: this.#receiver() });
+    }
+  }
+  // Month and day of a moment in the game.
+  dateAt(time) {
+    const date = new Date(Date.UTC(2025, 0, 1 + Math.min(364, Math.trunc(time % this.yearSeconds * 365 / this.yearSeconds + 1e-6))));
+    return { month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+  }
+  // Seconds in which a wish has to be finished for the extra gold.
+  readySeconds(branch, spec) {
+    const islands = new Set(spec.required.map(item => this.producers.get(item)).filter(maker => maker !== branch)).size;
+    return (plan.days + islands * plan.daysPerIsland) * (this.difficulty === DIFFICULTY.easy ? plan.easy : 1) * (modes[this.mode].quick ? plan.quick : 1) * Math.max(.4, 1 - plan.faster * this.rotation) * this.yearSeconds / 365;
+  }
+  // 1 when the wish has just come, 0 when the extra gold is gone.
+  readyLeft(branch, wish) {
+    return wish.due === undefined ? 0 : Math.min(1, Math.max(0, (wish.due - this.now) / this.readySeconds(branch, wish.spec)));
+  }
+  // Without a store elf an island can keep only one material.
+  setTarget(branch, item, amount) {
+    if (!rules.plan || !this.#playable(branch) || !branch.makes(item) || !plan.targets.includes(amount)) return false;
+    if (!branch.helpers.store) branch.targets = {};
+    if (amount) branch.targets[item] = amount;
+    else delete branch.targets[item];
+    return true;
+  }
+  #keepStock(branch) {
+    for (const item of branch.items) {
+      const target = branch.target(item);
+      if (!target) continue;
+      // What wishes and other islands already wait for does not count as stock.
+      const promised = branch.required(item) + count(this.orders, o => o.source === branch && o.item === item && o.signal?.received && !o.queued && !o.inTransit);
+      let have = branch.stock(item) + count(this.orders, o => o.item === item && o.source === branch && o.collecting) - promised;
+      while (have < target && branch.available(ROLES.gathering) && this.#hasSpace(branch, item)) {
+        const order = { source: branch, destination: branch, item, signal: null, origin: 0 };
+        if (!this.#startGather(order)) return;
+        this.orders.push(order);
+        have++;
+      }
+    }
+  }
+
+  // Elves -------------------------------------------------------------------
+
+  helperYear(kind) { return modes[this.mode].quick ? helpers[kind].quick : helpers[kind].year; }
+  // null when this island cannot get this elf (any more, or yet).
+  helperCost(branch, kind) {
+    if (!rules.helpers || !branch.unlocked || branch.helped(kind) || this.year < this.helperYear(kind)) return null;
+    return Math.round(helperPrices[Math.min(helperPrices.length - 1, count(this.branches, b => b.helpers[kind]))] * this.perks.price);
+  }
+  hire(branch, kind) {
+    const cost = this.helperCost(branch, kind);
+    if (!this.#playable(branch) || cost === null || this.gold < cost) return false;
+    this.gold -= cost;
+    branch.helpers[kind] = true;
+    if (kind === 'store') for (const item of branch.items) branch.targets[item] ??= plan.targets[1];
+    return true;
+  }
+  #help() {
+    for (const branch of this.branches) {
+      if (!branch.unlocked) continue;
+      if (branch.helpers.deliver) this.dispatchReadyDeliveries(branch);
+      if (branch.helpers.ask) for (const other of this.branches) this.request(branch, other);
+    }
+  }
+
   #canIssueAt(time) { return time % this.yearSeconds < WISH_CUTOFF_DAY * this.yearSeconds / 365; }
   #playable(branch) { return !this.over && branch?.unlocked; }
 
@@ -389,7 +482,8 @@ export class World {
         const extra = this.arrivalsRemaining <= this.extraArrivals;
         this.arrivalsRemaining--;
         this.nextArrival = this.arrivalsRemaining > 0 ? this.nextArrival + this.arrivalInterval : Infinity;
-        this.#issue(1, extra);
+        this.#issue(1, extra, true);
+        this.#lookAhead();
         this.#emit('changed', null, extra ? '새 추가 의뢰가 도착했어요. 보상이 {0}배예요!' : '새 의뢰가 도착했어요.', rules.bonusPay);
         continue;
       }
@@ -399,11 +493,13 @@ export class World {
       this.deadlinesProcessed++;
       this.lastFailed = this.branches.reduce((n, b) => n + count(b.missions, w => !w.complete && (!w.extra || w.accepted)), 0);
       this.lifetimeFailed += this.lastFailed;
+      this.timed += this.branches.reduce((n, b) => n + count(b.missions, w => !w.complete && w.due !== undefined && (!w.extra || w.accepted)), 0);
       this.lastTrustGain = this.lastFailed ? 0 : Math.min(MOST_TRUST - this.trust, rules.trustForPerfectYear);
       this.trust = Math.max(0, this.trust - this.lastFailed) + this.lastTrustGain;
       if (!this.lastFailed) this.perfectYears++;
-      this.report = { year: this.rotation + 1, done: this.yearDone, failed: this.lastFailed, trust: this.lastTrustGain - this.lastFailed, gold: this.totalEarned - this.yearEarned };
+      this.report = { year: this.rotation + 1, done: this.yearDone, failed: this.lastFailed, trust: this.lastTrustGain - this.lastFailed, gold: this.totalEarned - this.yearEarned, ready: this.yearReady };
       this.yearDone = [];
+      this.yearReady = 0;
       this.yearEarned = this.totalEarned;
       resolved = true;
       this.nextArrival = Infinity;
@@ -436,6 +532,7 @@ export class World {
   #assignYear() {
     for (const branch of this.branches) branch.missions = [];
     this.deferredWishes = 0;
+    this.coming = [];
     if (rules.events) this.#planEvents();
     if (rules.cards && this.rotation > 0) this.#offerCards();
     let total = rules.cards ? Math.round(modes[this.mode].wishes[this.rotation] * wishRate[this.difficulty]) : missionCount(this.rotation + 1);
@@ -446,64 +543,82 @@ export class World {
     this.nextArrival = this.arrivalsRemaining > 0 ? this.rotation * this.yearSeconds + this.arrivalInterval : Infinity;
     if (total > 0) this.#issue(1, false);
     else this.wishVersion++;
+    this.#lookAhead();
   }
 
   #pick(list) { return list[Math.floor(this.random() * list.length)]; }
 
-  #issue(amount, extra) {
+  #issue(amount, extra, announced = false) {
     if (this.yearPending || !this.#canIssueAt(this.workTime ?? this.elapsed)) return;
     this.wishVersion++;
+    for (let i = 0; i < amount; i++) {
+      const letter = announced ? this.coming.shift() : null, spec = letter?.spec ?? this.#choose(extra);
+      if (!spec) {
+        if (spec === null) this.deferredWishes++;
+        continue;
+      }
+      const branch = letter?.branch ?? this.#receiver(), wish = { spec, extra, accepted: false, complete: false };
+      if (rules.plan) wish.due = this.now + this.readySeconds(branch, spec);
+      branch.missions.push(wish);
+    }
+  }
+  // The branch with the fewest wishes gets the next one.
+  #receiver() {
+    const receivers = this.branches.filter(b => b.unlocked), load = b => b.missions.length + count(this.coming, letter => letter.branch === b);
+    const least = Math.min(...receivers.map(load));
+    return this.#pick(receivers.filter(b => load(b) === least));
+  }
+
+  // Chooses the next wish. null: there is none now, try later. undefined: leave it out.
+  #choose(extra, ahead = false) {
     const receivers = this.branches.filter(b => b.unlocked);
     // Later years also ask for items of branches that are still locked.
     const region = REGIONS_BY_YEAR[Math.min(this.rotation, REGIONS_BY_YEAR.length - 1)];
     const stage = Math.min(this.branches.length, Math.max(region, ...receivers.map(b => b.stage)));
-    for (let i = 0; i < amount; i++) {
-      const active = new Set(this.branches.flatMap(b => b.missions).filter(w => !w.complete).map(w => w.spec.id));
-      let available = data.missions.filter(m => m.stage === stage && !active.has(m.id));
-      if (!available.length && rules.bonusByChoice) {
-        // Refused bonus wishes must not hold back normal ones: one gives up its place.
-        if (extra) continue;
-        const open = w => w.extra && !w.accepted && w.spec.stage === stage;
-        const holder = this.branches.find(b => b.missions.some(open));
-        if (holder) available = [holder.missions.splice(holder.missions.findIndex(open), 1)[0].spec];
-      }
-      if (!available.length) { this.deferredWishes++; continue; }
-      const prefer = list => { if (list.length) available = list; return list.length > 0; };
-
-      let selected = null;
-      if (stage === 1 && this.tutorialWishes < 3) {
-        selected = available.find(m => m.id === 'wish-0' + (this.tutorialWishes + 1)) ?? null;
-        if (selected) this.tutorialWishes++;
-      }
-      if (!selected) {
-        if (!prefer(available.filter(m => !this.recentCompleted.includes(m.id)))) {
-          // Only recently finished wishes are left: allow the oldest one again.
-          const oldest = this.recentCompleted.find(id => available.some(m => m.id === id));
-          if (oldest) available = available.filter(m => m.id === oldest);
-        }
-        if (this.newlyUnlocked && prefer(available.filter(m => m.required.some(name => this.newlyUnlocked.makes(name)))))
-          this.newlyUnlocked = null;
-        prefer(available.filter(m => recipe(m) !== this.lastRecipe));
-        if (this.recentCategories.length === 2 && this.recentCategories[0] === this.recentCategories[1])
-          prefer(available.filter(m => m.category !== this.recentCategories[0]));
-        const distinct = this.random() < (stage >= 4 && stage <= 5 ? .7 : .4) ? (stage === 4 ? 4 : 5) : (stage === 4 ? 5 : 6);
-        if (stage >= 4) prefer(available.filter(m => new Set(m.required).size === distinct));
-        const categories = [...new Set(available.map(m => m.category))];
-        let roll = Math.floor(this.random() * categories.reduce((n, c) => n + CATEGORY_WEIGHT[c], 0));
-        let category = categories[0];
-        for (const c of categories) {
-          roll -= CATEGORY_WEIGHT[c];
-          if (roll < 0) { category = c; break; }
-        }
-        selected = this.#pick(available.filter(m => m.category === category));
-      }
-      const least = Math.min(...receivers.map(b => b.missions.length));
-      this.#pick(receivers.filter(b => b.missions.length === least))
-        .missions.push({ spec: selected, extra, accepted: false, complete: false });
-      this.lastRecipe = recipe(selected);
-      this.recentCategories.push(selected.category);
-      if (this.recentCategories.length > 2) this.recentCategories.shift();
+    const active = new Set([...this.branches.flatMap(b => b.missions).filter(w => !w.complete), ...this.coming].map(w => w.spec.id));
+    let available = data.missions.filter(m => m.stage === stage && !active.has(m.id));
+    if (!available.length && rules.bonusByChoice) {
+      // Refused bonus wishes must not hold back normal ones: one gives up its place.
+      if (ahead) return null;
+      if (extra) return undefined;
+      const open = w => w.extra && !w.accepted && w.spec.stage === stage;
+      const holder = this.branches.find(b => b.missions.some(open));
+      if (holder) available = [holder.missions.splice(holder.missions.findIndex(open), 1)[0].spec];
     }
+    if (!available.length) return null;
+    const prefer = list => { if (list.length) available = list; return list.length > 0; };
+
+    let selected = null;
+    if (stage === 1 && this.tutorialWishes < 3) {
+      selected = available.find(m => m.id === 'wish-0' + (this.tutorialWishes + 1)) ?? null;
+      if (selected) this.tutorialWishes++;
+    }
+    if (!selected) {
+      if (!prefer(available.filter(m => !this.recentCompleted.includes(m.id)))) {
+        // Only recently finished wishes are left: allow the oldest one again.
+        const oldest = this.recentCompleted.find(id => available.some(m => m.id === id));
+        if (oldest) available = available.filter(m => m.id === oldest);
+      }
+      if (this.newlyUnlocked && prefer(available.filter(m => m.required.some(name => this.newlyUnlocked.makes(name)))))
+        this.newlyUnlocked = null;
+      prefer(available.filter(m => recipe(m) !== this.lastRecipe));
+      if (this.recentCategories.length === 2 && this.recentCategories[0] === this.recentCategories[1])
+        prefer(available.filter(m => m.category !== this.recentCategories[0]));
+      const distinct = this.random() < (stage >= 4 && stage <= 5 ? .7 : .4) ? (stage === 4 ? 4 : 5) : (stage === 4 ? 5 : 6);
+      if (stage >= 4) prefer(available.filter(m => new Set(m.required).size === distinct));
+      const categories = [...new Set(available.map(m => m.category))];
+      let roll = Math.floor(this.random() * categories.reduce((n, c) => n + CATEGORY_WEIGHT[c], 0));
+      let category = categories[0];
+      for (const c of categories) {
+        roll -= CATEGORY_WEIGHT[c];
+        if (roll < 0) { category = c; break; }
+      }
+      selected = this.#pick(available.filter(m => m.category === category));
+    }
+    this.lastRecipe = recipe(selected);
+    this.recentCategories.push(selected.category);
+    if (this.recentCategories.length > 2) this.recentCategories.shift();
+    return selected;
   }
 
   accept(branch) {
@@ -725,6 +840,7 @@ export class World {
       seconds -= step;
       // The reindeer looks for ready deliveries every eight seconds.
       if (this.perks.autoSend && Math.floor(this.workTime / 8) !== Math.floor((this.workTime - step) / 8)) for (const branch of this.branches) if (branch.unlocked) this.dispatchReadyDeliveries(branch);
+      if (rules.helpers && Math.floor(this.workTime / HELPER_SECONDS) !== Math.floor((this.workTime - step) / HELPER_SECONDS)) this.#help();
       this.#startQueuedDeliveries();
       for (const o of [...this.orders]) {
         if (!o.signal?.received || o.collecting || o.inTransit || o.queued) continue;
@@ -734,6 +850,7 @@ export class World {
             this.#hasSpace(o.source, o.item) && o.source.available(ROLES.gathering)) this.#startGather(o);
       }
       for (const branch of this.branches) if (branch.unlocked) this.#autoGather(branch);
+      if (rules.plan) for (const branch of this.branches) if (branch.unlocked) this.#keepStock(branch);
     }
     this.workTime = null;
   }
@@ -805,6 +922,15 @@ export class World {
         gold = Math.round(gold * (1 + Math.min(chain.most, (this.streak - 1) * chain.step)));
         if (this.streak > 1) this.#emit('streak', branch, this.streak);
       }
+      if (wish.due !== undefined) {
+        this.timed++;
+        wish.ready = this.now <= wish.due;
+        if (wish.ready) {
+          this.ready++;
+          this.yearReady++;
+          gold = Math.round(gold * (1 + plan.pay));
+        }
+      }
       if (wish.extra) this.bonusDone++;
       this.yearDone.push(wish.spec.id);
       this.gold += gold;
@@ -817,7 +943,7 @@ export class World {
       if (this.recentCompleted.length > 5) this.recentCompleted.shift();
       this.wishVersion++;
       this.#emit('changed', branch, '의뢰 완료! +{0} G', String(gold));
-      if (gold > 0) this.#emit('gold', branch, gold);
+      if (gold > 0) this.#emit('gold', branch, gold, wish.ready);
     }
     if (completed && this.deferredWishes > 0 && !this.yearPending && this.#canIssueAt(this.workTime ?? this.elapsed)) {
       const waiting = this.deferredWishes;
@@ -833,7 +959,8 @@ export class World {
     const web = !rules.cards ? {} : { web: {
       mode: this.mode, day: this.day, picked: [...this.picked], cardOffer: this.cardOffer && [...this.cardOffer], events: this.events.map(e => ({ ...e })),
       streak: this.streak, bestStreak: this.bestStreak, lastDone: this.streak ? this.lastDone : -1, perfectYears: this.perfectYears, bonusDone: this.bonusDone,
-      yearDone: [...this.yearDone], yearEarned: this.yearEarned, random: this.random.state?.() ?? -1 } };
+      yearDone: [...this.yearDone], yearEarned: this.yearEarned, random: this.random.state?.() ?? -1,
+      ...(rules.plan ? { coming: this.coming.map(l => ({ id: l.spec.id, branch: l.branch.stage - 1 })), timed: this.timed, ready: this.ready, yearReady: this.yearReady } : {}) } };
     const signals = [...new Set(this.orders.filter(o => o.signal).map(o => o.signal))];
     const allItems = this.branches.flatMap(b => b.items);
     return {
@@ -851,7 +978,9 @@ export class World {
         id: b.id, unlocked: b.unlocked, lifetimeCompleted: b.lifetimeCompleted, nextNode: b.nextNode,
         upgrades: [...b.upgrades], assigned: [...b.assigned],
         stock: allItems.filter(item => b.stock(item)).map(item => ({ item, origins: [...b.stocked.get(item)] })),
-        wishes: b.missions.map(w => ({ id: w.spec.id, extra: w.extra, accepted: w.accepted, complete: w.complete }))
+        wishes: b.missions.map(w => ({ id: w.spec.id, extra: w.extra, accepted: w.accepted, complete: w.complete,
+          ...(w.due === undefined ? {} : { due: w.due, ready: !!w.ready }) })),
+        ...(rules.plan ? { targets: { ...b.targets } } : {}), ...(rules.helpers ? { helpers: Object.keys(b.helpers).filter(kind => b.helpers[kind]) } : {})
       })),
       requests: signals.map(s => ({ source: s.supplier.id, destination: s.requester.id, item: s.item, amount: s.amount })),
       orders: this.orders.map(o => {
@@ -914,7 +1043,9 @@ export class World {
       this.cardOffer = web.cardOffer && known(web.cardOffer);
       this.events = web.events.map(e => { if (!eventKinds[e.kind] || !this.branches[e.branch]) throw new Error('Unknown event in save data.'); return { ...e }; });
       Object.assign(this, { streak: whole(web.streak), bestStreak: whole(web.bestStreak), lastDone: web.lastDone < 0 ? -Infinity : web.lastDone,
-        perfectYears: whole(web.perfectYears), bonusDone: whole(web.bonusDone), yearDone: [...web.yearDone], yearEarned: whole(web.yearEarned) });
+        perfectYears: whole(web.perfectYears), bonusDone: whole(web.bonusDone), yearDone: [...web.yearDone], yearEarned: whole(web.yearEarned),
+        // Older saves have none of these.
+        timed: whole(web.timed ?? 0), ready: whole(web.ready ?? 0), yearReady: whole(web.yearReady ?? 0) });
     } else this.yearEarned = this.totalEarned;
     this.#usePerks();
     for (const saved of save.branches) {
@@ -927,11 +1058,19 @@ export class World {
       branch.assigned = [0, 0, 0];
       saved.assigned.forEach((amount, role) => { for (let i = 0; i < whole(amount, 0, 99); i++) branch.assign(role, 1); });
       for (const { item, origins } of saved.stock) for (const origin of origins) branch.deposit(itemOf(item), whole(origin, 0, this.branches.length));
+      for (const kind of saved.helpers ?? []) if (kind in branch.helpers) branch.helpers[kind] = true;
+      branch.targets = {};
+      for (const [item, amount] of Object.entries(saved.targets ?? {})) if (branch.makes(item) && plan.targets.includes(amount) && amount) branch.targets[item] = amount;
       branch.missions = saved.wishes.map(w => {
         if (!missionById.has(w.id)) throw new Error('Unknown wish in save data.');
-        return { spec: missionById.get(w.id), extra: !!w.extra, accepted: !!w.accepted, complete: !!w.complete };
+        return { spec: missionById.get(w.id), extra: !!w.extra, accepted: !!w.accepted, complete: !!w.complete,
+          ...(Number.isFinite(w.due) ? { due: w.due, ready: !!w.ready } : {}) };
       });
     }
+    this.coming = (save.web?.coming ?? []).map(l => {
+      if (!missionById.has(l.id) || !this.branches[l.branch]) throw new Error('Unknown letter in save data.');
+      return { spec: missionById.get(l.id), branch: this.branches[l.branch] };
+    });
     const signals = save.requests.map(r => ({
       requester: branchOf(r.destination), supplier: branchOf(r.source), item: itemOf(r.item), amount: whole(r.amount, 1), received: true
     }));
@@ -956,6 +1095,8 @@ export class World {
       this.orders.push(order);
     }
     this.deliveryQueue = save.deliveryQueue.map(signalAt);
+    // Saves from before the plan do not know the next letters yet.
+    if (save.web && !save.web.coming && !this.yearPending) this.#lookAhead();
     for (const [signal, { batch, progress }] of deliveries) {
       if (this.#startDelivery(batch, batch[0].byHand)) batch[0].trip.resume(progress);
       else {

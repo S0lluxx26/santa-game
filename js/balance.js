@@ -20,8 +20,30 @@ export const rules = {
   autoAccept: true,
   cards: true,               // choose one of three gift cards every New Year
   events: true,              // storms, festivals and northern lights
-  streaks: true              // wishes finished close together pay more
+  streaks: true,             // wishes finished close together pay more
+  plan: true,                // the next letters are known, islands keep a stock, early wishes pay more
+  helpers: true              // elves that take over the clicks, one kind after the other
 };
+
+// Planning ahead. A wish finished within its days (see readyDays) is "ready in time".
+export const plan = {
+  letters: 3,                // how many letters the player sees before they arrive
+  pay: .5,                   // extra gold for a wish that is ready in time
+  days: 12, daysPerIsland: 4, // time for a wish, and for each other island it needs
+  easy: 1.3, quick: 1.3,     // more time on Easy, and in the short games, which grow faster
+  faster: .09,               // every year the time gets shorter by this share, because the team gets better
+  targets: [0, 3, 6],        // an island keeps this many of a material
+  stars: [.4, .65]           // the share of wishes ready in time for two and three stars
+};
+
+// Elves. Each kind comes in its own year. The first of each kind is free, the next ones cost gold.
+export const helpers = {
+  deliver: { year: 2, quick: 2 },   // sends everything that is ready from this island
+  ask: { year: 3, quick: 2 },       // asks other islands for what this island needs
+  store: { year: 4, quick: 3 }      // keeps a stock of every material, not only of one
+};
+export const helperPrices = [0, 60, 90, 120, 150, 180];
+export const HELPER_SECONDS = 2;     // how often an elf looks around
 
 // A story lasts 8 years. A short game and the daily challenge last 4.
 export const modes = {

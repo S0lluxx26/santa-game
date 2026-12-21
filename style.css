@@ -367,3 +367,54 @@ header::before { content: ""; position: absolute; left: .3rem; right: .3rem; top
 .upgrades .grid small { font-size: .19rem; opacity: .92; } .upgrades .grid em { font-style: normal; font-size: .2rem; color: #ffe27a; }
 .upgrades .grid { grid-template-columns: repeat(2, 1fr); }
 @media (max-aspect-ratio: 5/4) { .upgrades .grid { grid-template-columns: 1fr; } .upgrades { max-height: 94%; overflow-y: auto; } }
+
+/* One tidy top bar: what you have on the left, the buttons on the right. */
+.tools button { height: .62rem; }
+.compact header { flex-wrap: nowrap; }
+.compact .status { flex: 1 1 auto; min-width: 0; font-size: .25rem; }
+.compact .tools button { height: auto; }
+@media (max-width: 720px) {
+  /* A phone is too narrow for one row: the buttons get a row of their own, all the same size. */
+  .compact header { flex-wrap: wrap; justify-content: center; }
+  .compact .status { flex-basis: 100%; justify-content: center; }
+  .compact .tools { width: 100%; }
+  .compact .tools button { flex: 1 1 0; }
+  .compact .tools .tool-gap { display: none; }
+}
+/* The small map of all the islands */
+.mini-map { position: absolute; left: .22rem; bottom: .92rem; width: 2.6rem; aspect-ratio: 320 / 220; background: rgb(20 36 41 / .8); border: .03rem solid #fffdf6; border-radius: .16rem; box-shadow: 0 .06rem .16rem rgb(0 0 0 / .3); pointer-events: auto; touch-action: none; cursor: pointer; }
+.compact .mini-map { left: .1rem; bottom: calc(.1rem + 58px); width: 1.8rem; }
+.contacting .mini-map { display: none; }
+/* Santa's plan */
+.plan-button { position: relative; padding: .04rem; } .plan-button img { display: block; height: .48rem; width: .48rem; margin: auto; }
+.plan-button i { position: absolute; right: -.1rem; top: -.12rem; width: .3rem; height: .3rem; border-radius: 50%; background: var(--red); color: #fff; font: bold .22rem/.3rem sans-serif; box-shadow: 0 0 0 .02rem #fff; }
+.plan { width: 13rem; } .plan .heading { display: flex; align-items: center; gap: .2rem; } .plan .heading h2 { margin-right: auto; } .plan .heading b { color: var(--green); white-space: nowrap; }
+.plan h3 { color: var(--green); font-size: .27rem; margin: .16rem 0 .06rem; } .plan p { font-size: .22rem; line-height: 1.35; margin: .04rem 0; }
+.plan-top { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0 .4rem; }
+.plan-letter, .plan-event { display: flex; align-items: center; gap: .14rem; background: #fff; border-radius: .14rem; padding: .07rem .14rem; margin-bottom: .06rem; font-size: .23rem; box-shadow: inset 0 0 0 .02rem rgb(42 62 57 / .1); }
+.plan-letter .when { min-width: .72rem; color: #2c5c93; } .plan-letter .letter-to { min-width: 1.5rem; } .plan-letter .state { margin-left: auto; }
+.plan-event { flex-wrap: wrap; gap: 0 .14rem; border-left: .08rem solid #8fd0ff; } .plan-event.festival { border-color: #ff8fa3; } .plan-event.aurora { border-color: #73f0b4; } .plan-event small { flex-basis: 100%; font-size: .19rem; opacity: .85; }
+.letter-to { display: inline-flex; align-items: center; gap: .07rem; font-weight: bold; white-space: nowrap; }
+.letter-items { display: inline-flex; flex-wrap: wrap; gap: .06rem .12rem; } .letter-items .need { gap: .06rem; } .letter-items .need > b { width: .38rem; height: .38rem; }
+.ready-goal { position: relative; height: .26rem; border-radius: .13rem; background: #dfe6d8; margin: .14rem 0 .5rem; } .ready-goal span { display: block; height: 100%; border-radius: .13rem; background: linear-gradient(#ffd96a, #f0a92e); }
+.ready-goal i { position: absolute; top: 0; height: 100%; border-left: .03rem solid var(--green); font: bold .2rem/1 sans-serif; padding-top: .3rem; color: #b27a00; white-space: nowrap; }
+.plan .ready-count { font-weight: bold; color: var(--green); }
+.elf-names { display: grid; grid-template-columns: repeat(3, 1fr); gap: .1rem; margin: .08rem 0 .12rem; } .elf-names > span { display: flex; align-items: center; gap: .1rem; font-size: .21rem; line-height: 1.2; } .elf-names img { width: .56rem; flex: none; } .elf-names span span { display: grid; } .elf-names small { font-size: .18rem; opacity: .85; }
+.plan-islands { display: grid; grid-template-columns: 1fr 1fr; gap: .12rem; }
+.plan-island.card { cursor: default; background: var(--tint); transform: none; } .plan-name { display: flex; align-items: center; justify-content: space-between; gap: .1rem; margin-bottom: .08rem; }
+.elf-row { display: flex; gap: .08rem; } .elf { display: inline-flex; align-items: center; justify-content: center; gap: .05rem; min-width: 1.02rem; min-height: .46rem; padding: .02rem .08rem; font-size: .19rem; border-radius: .14rem; } .elf img { width: .36rem; }
+.elf.here { background: #fff; color: var(--green); } .elf:disabled { opacity: .7; cursor: default; } .elf:disabled img { filter: grayscale(.8); }
+.keeps { display: grid; grid-template-columns: repeat(auto-fill, minmax(1.72rem, 1fr)); gap: .07rem; }
+.keep { display: grid; grid-template-columns: .42rem 1fr; gap: 0 .08rem; align-items: center; text-align: left; background: rgb(255 255 255 / .75); color: var(--ink); font-size: .2rem; line-height: 1.15; padding: .06rem .08rem; min-height: .56rem; border-radius: .12rem; }
+.keep > b { grid-row: span 2; width: .42rem; height: .42rem; border-radius: .1rem; } .keep em { font-style: normal; font-weight: bold; font-size: .19rem; } .keep.on { background: #fff; box-shadow: inset 0 0 0 .035rem var(--green); } .keep.on em { color: var(--green); }
+/* The timer of the extra gold on a wish card, and the next letter below the cards */
+.ready-bar { position: relative; height: .24rem; border-radius: .12rem; background: rgb(255 255 255 / .6); margin-top: .1rem; overflow: hidden; } .ready-bar i { display: block; height: 100%; background: linear-gradient(#ffdf80, #f5b73f); border-radius: .12rem; }
+.ready-bar span { position: absolute; inset: 0; text-align: center; font: bold .18rem/.24rem sans-serif; color: #5d3d00; }
+.next-letter { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .06rem .14rem; width: 100%; text-align: left; background: rgb(255 253 246 / .94); color: var(--ink); font-size: .21rem; padding: .08rem .14rem; pointer-events: auto; }
+.next-letter > span:first-child { display: flex; align-items: baseline; gap: .1rem; flex-basis: 100%; } .next-letter small { font-size: .19rem; color: #2c5c93; }
+.elves { display: inline-flex; gap: .02rem; margin-left: .06rem; } .elves img { width: .34rem; height: .34rem; } .elves:empty { display: none; }
+@media (max-width: 720px), (max-aspect-ratio: 4/5) {
+  .plan { padding: .22rem .2rem; } .plan-top, .plan-islands { grid-template-columns: 1fr; } .elf-names { grid-template-columns: 1fr; }
+  .plan-name { flex-wrap: wrap; } .elf { min-width: 1.4rem; }
+}
+.keep { position: relative; } .keep > i { position: absolute; left: .34rem; top: .02rem; min-width: .22rem; height: .22rem; font: bold .16rem/.22rem sans-serif; text-align: center; color: #fff; background: var(--red); border-radius: .11rem; box-shadow: 0 0 0 .02rem #fff; } .wanted-hint { color: var(--red); }
