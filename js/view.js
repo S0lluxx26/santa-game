@@ -3,6 +3,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import * as data from './data.js';
 import { ROLES } from './world.js';
+import { LOOKS, layout, loadModels, merge, solid } from './scenery.js';
+import { GiftBurst, Particles } from './effects.js';
 
 export const ITEM_KEYS = ['herbs', 'pinecone', 'hide', 'snow', 'yam', 'ice', 'acorn', 'chestnut', 'pumpkin', 'maple', 'straw',
   'fish', 'clams', 'pearl', 'salt', 'melon', 'lily', 'down', 'wood', 'water', 'sand', 'coconut', 'glass', 'cactus'];
@@ -19,8 +21,17 @@ const PITCH = Math.sqrt(1 / 3);
 
 const color = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
 const WHITE = color(1, 1, 1), LOCKED = color(.46, .52, .62), ASLEEP = color(.18, .2, .24), DIM = color(.09, .11, .16);
-const NEEDED = color(1, .85, .45), CHOSEN = color(1.5, 1.4, .8);
+const NEEDED = color(1, .85, .45), CHOSEN = color(1.5, 1.4, .8), SHADE = color(.3, .34, .46);
 const HEART = new THREE.Color(0xf05c6e), STAR = new THREE.Color(0xffcd50);
+const SPARKS = [0xffd35e, 0xfff6d8, 0xffffff, 0xff8fa3, 0x9fdcff].map(hex => new THREE.Color(hex));
+const LEAVES = [0xe8722f, 0xd5452f, 0xf2b33c].map(hex => new THREE.Color(hex));
+const PETALS = [0xffd9e4, 0xffffff, 0xfff0a8].map(hex => new THREE.Color(hex));
+const TRAIL = [0xffc22e, 0xff6f8c, 0x58b8ff].map(hex => new THREE.Color(hex));   // strong enough to show on snow
+const DUST = [0xfff0c4, 0xffdf9a].map(hex => new THREE.Color(hex));
+// Where the little boats, ice and buoys float, in map places (x, z) that have open sea around them.
+const AFLOAT = [['boat', 6.5, -20, 1.15], ['boat', -13, -.5, 1], ['boat', 10, 8, 1.2], ['iceberg', 7, -34, 1.5], ['iceberg', -14, -38, 1.1],
+  ['iceberg', -30, -20, 1.3], ['buoy', 9, -9, 1], ['buoy', -12, -15, 1], ['buoy', -16, 5, 1]];
+const CLOUDS = 7;
 
 // The part of each picture that is not transparent, and the point that sits on the tree.
 const ISLANDS = {
@@ -63,10 +74,21 @@ export class View {
       const turn = Math.PI * .4, angle = ((Math.atan2(x, y) % turn) + turn) % turn - turn / 2;
       return (.42 + .53 * Math.abs(angle) / (turn / 2) - Math.hypot(x, y)) * 14;
     });
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8c9db8, 1.7));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-    sun.position.set(.321, .766, .557);
+    // Warm sun and cool shade, like a clear winter day.
+    this.scene.add(new THREE.HemisphereLight(0xf4f8ff, 0x8f86b4, 1.85));
+    const sun = new THREE.DirectionalLight(0xfff0d8, 2.0);
+    sun.position.set(-.25, .72, .62);
     this.scene.add(sun);
+    // A soft shadow under things, and a leaf shape for the falling leaves and petals.
+    this.soft = this.#draw((x, y) => (1 - Math.hypot(x, y)) * 1.8);
+    // A tree light: a bright small ball with a soft ring around it.
+    this.bulb = this.#draw((x, y) => { const d = Math.hypot(x, y); return d < .36 ? 1 : (1 - d) * .75; });
+    this.leaf = this.#draw((x, y) => (1 - Math.hypot(x * 1.9, y) - Math.abs(x) * .3) * 9);
+    this.sparks = new Particles(this.scene, FACING, this.star, 220, 12, this.square);
+    this.motes = new Particles(this.scene, FACING, this.leaf, 140, 11, this.square);
+    this.puffs = new Particles(this.scene, FACING, this.glow, 120, 2, this.square);
+    this.glints = new Particles(this.scene, FACING, this.star, 70, -18, this.square);
+    this.due = 0;
     this.#ocean();
     this.places = data.branches.map(spec => this.#island(spec));
     this.quietRoutes = this.#dots(-15, .55);
@@ -81,7 +103,7 @@ export class View {
     this.seeds = Array.from({ length: 90 }, () => [Math.random(), Math.random(), Math.random()]);
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.calm = this.reduced;
-    this.ready = this.#trees();
+    this.ready = this.#models();
   }
 
   // Calm mode, or a device that asks for less motion: fewer moving things.
@@ -143,18 +165,18 @@ export class View {
     check();
   }
 
-  #disc(parent, x, y, z, radiusX, radiusZ, height, tint) {
-    this.round ??= new THREE.CylinderGeometry(1, 1, 1, 40);
-    const mesh = new THREE.Mesh(this.round, new THREE.MeshLambertMaterial({ color: tint }));
-    mesh.position.set(x, y + height / 2, z);
-    mesh.scale.set(radiusX, height, radiusZ);
-    mesh.userData.color = mesh.material.color.clone();
-    parent.add(mesh);
-    return mesh;
+  #shadow(parent, x, z, width, depth, strength) {
+    const shadow = this.#picture(this.soft, -5, parent);
+    shadow.quaternion.copy(FLAT);
+    shadow.position.set(x, .01, z);
+    shadow.scale.set(width, depth, 1);
+    shadow.material.color.setRGB(.13, .2, .36, THREE.SRGBColorSpace);
+    shadow.material.opacity = strength;
+    return shadow;
   }
 
   #island(spec) {
-    const place = { spec, home: new THREE.Vector3(spec.x, 0, -spec.z), nodes: [], crew: [], flyers: [], marks: [], party: CELEBRATION, parts: [] };
+    const place = { spec, home: new THREE.Vector3(spec.x, 0, -spec.z), nodes: [], crew: [], flyers: [], marks: [], party: CELEBRATION };
     const root = place.root = new THREE.Group();
     root.position.copy(place.home);
     this.scene.add(root);
@@ -172,16 +194,8 @@ export class View {
       place.picture.position.set(0, -.12, 0).addScaledVector(RIGHT, (.5 - pivot[0]) * width).addScaledVector(NORTH, (.5 - pivot[1]) * height);
       place.picture.visible = true;
     });
-    place.parts.push(this.#disc(root, 0, 0, 0, 1.65, 1.65, .07, 0xac7954), this.#disc(root, 0, .07, 0, 1.51, 1.51, .05, 0xd8ad77));
-
     for (const item of spec.items) {
       const spot = new THREE.Vector3().addScaledVector(RIGHT, item.offset[0]).addScaledVector(NORTH, item.offset[1]);
-      // Stones lead from the edge of the tree's base to the item.
-      const far = spot.length(), from = 2, to = far - .75, stones = Math.max(2, Math.round((to - from) / .85) + 1);
-      for (let j = 0; j < stones; j++) {
-        const t = (from + (to - from) * j / (stones - 1)) / far;
-        place.parts.push(this.#disc(root, spot.x * t, -.018, spot.z * t, .21, .17, .036, 0xba906e));
-      }
       const key = ITEM_KEYS[ITEMS.indexOf(item.name)], art = `items/${key}.webp`;
       const mesh = this.#picture(this.texture(art), 0, root);
       // These tiles have their ground edge on the right of the picture.
@@ -189,6 +203,8 @@ export class View {
       mesh.quaternion.copy(FACING);
       if (sideways) mesh.rotateZ(-Math.PI / 2);
       mesh.visible = false;
+      // A soft shadow so the picture sits on the ground.
+      this.#shadow(root, spot.x, spot.z, 2.5, 1.7, .26);
       this.#whenLoaded(art, image => {
         const unit = 2.3 / Math.max(image.width, image.height);
         mesh.scale.set(image.width * unit, image.height * unit * (key === 'acorn' ? 1.18 : 1), 1);
@@ -204,59 +220,101 @@ export class View {
       mark.visible = false;
       place.marks.push(mark);
     }
+    this.#shadow(root, 0, 0, 4.6, 4.6, .34);
     place.tree = new THREE.Group();
     root.add(place.tree);
     return place;
   }
 
-  async #trees() {
-    const buffer = await (await fetch('assets/trees.bin')).arrayBuffer();
-    const models = data.trees.map(({ start, vertices, indices }) => {
-      const file = new DataView(buffer, start, vertices * 28);
-      const points = new Float32Array(vertices * 3), normals = new Float32Array(vertices * 3), colors = new Float32Array(vertices * 3);
-      const tint = new THREE.Color();
-      const write = (target, i, x, y, z) => {
-        // The models are turned 45 degrees in Unity.
-        target[i * 3] = (x + z) * Math.SQRT1_2;
-        target[i * 3 + 1] = y;
-        target[i * 3 + 2] = -(z - x) * Math.SQRT1_2;
-      };
-      for (let i = 0; i < vertices; i++) {
-        const at = n => file.getFloat32(i * 28 + n * 4, true);
-        write(points, i, at(0), at(1), at(2));
-        write(normals, i, at(3), at(4), at(5));
-        tint.setRGB(...[24, 25, 26].map(n => file.getUint8(i * 28 + n) / 255), THREE.SRGBColorSpace).toArray(colors, i * 3);
-      }
-      const order = new Uint16Array(buffer, start + vertices * 28, indices).slice();
-      for (let i = 0; i < indices; i += 3) [order[i + 1], order[i + 2]] = [order[i + 2], order[i + 1]];
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geometry.setIndex(new THREE.BufferAttribute(order, 1));
-      return geometry;
-    });
+  async #models() {
+    const models = this.models = await loadModels('assets/models.bin');
     for (const place of this.places) {
-      place.treeMesh = new THREE.Mesh(models[place.spec.tree], new THREE.MeshLambertMaterial({ vertexColors: true }));
-      place.treeMesh.position.y = .12;
+      const look = place.look = LOOKS[place.spec.id];
+      // The base, stones and props of one island are one shape, turned to face the camera like the pictures.
+      const scenery = merge(models, layout(look, place.spec.items));
+      place.scenery = new THREE.Mesh(scenery.geometry, solid());
+      place.scenery.rotation.y = -Math.PI / 4;
+      place.root.add(place.scenery);
+      place.lamps = (scenery.anchors.glow ?? []).map(spot => this.#glowAt(place.root, spot.applyAxisAngle(SKY, -Math.PI / 4), 1.25, 0xffd56b));
+
+      const tree = models[look.tree];
+      place.treeMesh = new THREE.Mesh(tree.geometry, solid());
+      place.treeMesh.position.y = .1;
+      place.treeMesh.rotation.y = -Math.PI / 4;
       place.tree.add(place.treeMesh);
-      place.lights = this.#lights(place);
+      const onTree = spot => new THREE.Vector3(...spot).applyAxisAngle(SKY, -Math.PI / 4).setY(spot[1] + .1);
+      place.lights = this.#lights(place, tree.anchors.lights.map(onTree));
+      place.topGlow = tree.anchors.top.map(spot => this.#glowAt(place.tree, onTree(spot).add(new THREE.Vector3(0, -.15, 0)), 2, 0xffe08a))[0];
     }
+    this.gifts = new GiftBurst(this.scene, models, solid());
+    this.#seaThings();
+  }
+
+  #glowAt(parent, spot, size, hex) {
+    const glow = this.#picture(this.glow, 4, parent);
+    glow.quaternion.copy(FACING);
+    glow.position.copy(spot).addScaledVector(BACK, .3);
+    glow.scale.setScalar(size);
+    glow.material.color.setHex(hex);
+    glow.material.opacity = .5;
+    glow.userData.size = size;
+    return glow;
+  }
+
+  // Boats, ice and buoys on the sea, and small clouds drifting under the islands.
+  #seaThings() {
+    const material = solid();
+    this.floating = AFLOAT.map(([name, x, z, size], i) => {
+      const mesh = new THREE.Mesh(this.models[name].geometry, material);
+      mesh.position.set(x, -.72, z);
+      mesh.scale.setScalar(size);
+      mesh.rotation.y = -Math.PI / 4 + Math.sin(i * 3) * .4;
+      const wake = this.#picture(this.glow, -19);
+      wake.quaternion.copy(FLAT);
+      wake.position.set(x, -.74, z);
+      wake.scale.set(3.4 * size, 2.4 * size, 1);
+      wake.material.opacity = .45;
+      this.scene.add(mesh);
+      return { mesh, wake, x, z, phase: i * 1.7, sails: name === 'boat' };
+    });
+    const puffs = this.#cloudPicture();
+    this.clouds = Array.from({ length: CLOUDS }, (_, i) => {
+      const mesh = this.#picture(puffs, -18);
+      mesh.quaternion.copy(FLAT);
+      mesh.scale.set((i % 2 ? -1 : 1) * (9 + i % 3 * 2), (9 + i % 3 * 2) * .8, 1);
+      mesh.material.opacity = .5;
+      return { mesh, across: (i * .618) % 1, depth: (i * .754) % 1, speed: .25 + (i % 3) * .08 };
+    });
+  }
+
+  // A flat, soft cloud in the style of the painted islands.
+  #cloudPicture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const context = canvas.getContext('2d');
+    const puffs = (drop, color) => {
+      context.fillStyle = color;
+      context.beginPath();
+      for (const [x, y, r] of [[62, 80, 28], [100, 62, 38], [146, 68, 33], [184, 82, 26], [124, 86, 34], [215, 90, 15], [34, 90, 15]]) {
+        context.moveTo(x + r, y + drop);
+        context.arc(x, y + drop, r, 0, Math.PI * 2);
+      }
+      context.fill();
+    };
+    puffs(7, '#c3d4f3');
+    puffs(0, '#f2f7ff');
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
   }
 
   // Each finished wish of a branch adds one light to its tree. Lights are never taken away.
-  #lights(place) {
-    const box = place.treeMesh.geometry.boundingBox ?? (place.treeMesh.geometry.computeBoundingBox(), place.treeMesh.geometry.boundingBox);
-    const size = box.getSize(new THREE.Vector3()), middle = box.getCenter(new THREE.Vector3());
-    const radius = Math.max(size.x, size.z) * .46, toward = new THREE.Vector3(BACK.x, 0, BACK.z).normalize();
-    return Array.from({ length: LIGHTS }, (_, i) => {
-      // From the bottom up, spread over the side that faces the camera.
-      const t = .14 + .68 * ((i * .618034) % 1), side = (((i * .754878 + .5) % 1) - .5) * 1.8;
-      const across = radius * (1 - t) + .05;
-      const light = this.#picture(this.glow, 3, place.tree);
+  #lights(place, spots) {
+    return spots.slice(0, LIGHTS).map((spot, i) => {
+      const light = this.#picture(this.bulb, 3, place.tree);
       light.quaternion.copy(FACING);
-      light.position.set(middle.x, .12 + box.min.y + size.y * t, middle.z)
-        .addScaledVector(RIGHT, side * across).addScaledVector(toward, Math.sqrt(1 - side * side / 4) * across);
+      light.position.copy(spot);
       light.material.color.copy(BULBS[i % BULBS.length]);
       // The lights sit on the front of the tree, so they may always be drawn on top of it.
       light.material.depthTest = false;
@@ -274,9 +332,73 @@ export class View {
       // A new light grows in softly; then all lights glow gently.
       light.userData.grow = Math.min(1, light.userData.grow + 1 / 40);   // also while the game waits
       const glow = this.calm ? 1 : .82 + .18 * Math.sin(this.time * 1.1 + i * 2.3);
-      light.scale.setScalar(.44 * light.userData.grow * (this.calm ? 1 : .94 + .06 * glow));
+      light.scale.setScalar(.34 * light.userData.grow * (this.calm ? 1 : .94 + .06 * glow));
       light.material.opacity = glow;
     });
+    // The star on top and the lamps glow softly; the star grows brighter with every finished wish.
+    const beat = this.calm ? 1 : .9 + .1 * Math.sin(this.time * 2 + branch.stage);
+    place.topGlow.visible = branch.unlocked && !this.contacting;
+    place.topGlow.material.opacity = (.3 + .45 * lit / LIGHTS) * beat;
+    place.topGlow.scale.setScalar(place.topGlow.userData.size * (.8 + .5 * lit / LIGHTS) * beat);
+    for (const lamp of place.lamps) {
+      lamp.visible = branch.unlocked && !this.contacting;
+      lamp.material.opacity = .42 * beat;
+    }
+  }
+
+  // Sparkles, falling leaves, petals and glints on the sea ------------------------
+
+  #ambient(step) {
+    const moving = step > 0 && !this.calm && !this.contacting;
+    if (moving) this.due += step;
+    // About nine times a second something new appears somewhere near the middle of the screen.
+    for (; this.due > .14; this.due -= .14) {
+      const wide = this.zoom * this.aspect;
+      this.glints.add({
+        at: this.focus.clone().addScaledVector(RIGHT, (Math.random() * 2 - 1) * wide + this.zoom * this.side)
+          .addScaledVector(NORTH, (Math.random() * 2 - 1) * this.zoom * 1.7).setY(-.7),
+        life: 1.6, size: .12 + Math.random() * .2, color: SPARKS[2] });
+      this.world.branches.forEach((branch, i) => {
+        const place = this.places[i], kind = place.look?.ambient;
+        if (!branch.unlocked || Math.random() > .3 || this.home(i, 0).x < -300 || this.home(i, 0).x > this.width + 300) return;
+        const at = place.home.clone().addScaledVector(RIGHT, (Math.random() - .5) * 9).addScaledVector(NORTH, (Math.random() - .5) * 7);
+        const down = new THREE.Vector3(.25, -.55, .1);
+        if (kind === 'leaf') this.motes.add({ at: at.setY(4), speed: down, life: 6, size: .34, color: LEAVES[Math.random() * 3 | 0], sway: .5, spin: 1.8 });
+        else if (kind === 'petal') this.motes.add({ at: at.setY(3.5), speed: down, life: 6, size: .22, color: PETALS[Math.random() * 3 | 0], sway: .45, spin: 1.2 });
+        else if (kind === 'dust') this.sparks.add({ at: at.setY(.3 + Math.random()), speed: new THREE.Vector3(.35, .12, .1), life: 3, size: .2, color: DUST[Math.random() * 2 | 0], sway: .2 });
+        else if (kind === 'glint') this.sparks.add({ at: at.setY(.25 + Math.random() * .5), life: 1.2, size: .34, color: SPARKS[4] });
+        // A twinkle on one of the things to gather.
+        if (Math.random() < .3) {
+          const node = place.nodes[Math.random() * place.nodes.length | 0];
+          this.sparks.add({ at: node.point.clone().addScaledVector(RIGHT, Math.random() - .5).addScaledVector(UP, .4 + Math.random()).addScaledVector(BACK, 1),
+            life: .9, size: .42, color: SPARKS[1], spin: 1.5 });
+        }
+      });
+    }
+    this.sparks.update(step);
+    this.motes.update(step);
+    this.puffs.update(step);
+    this.glints.update(step);
+    this.gifts?.update(step);
+    if (!this.floating) return;
+    const still = this.calm;
+    for (const thing of this.floating) {
+      const bob = still ? 0 : Math.sin(this.time * 1.3 + thing.phase) * .06;
+      thing.mesh.position.y = -.72 + bob;
+      thing.mesh.rotation.z = bob * .6;
+      if (thing.sails && !still) {
+        thing.mesh.position.x = thing.x + Math.sin(this.time * .09 + thing.phase) * 1.6;
+        thing.mesh.position.z = thing.z + Math.cos(this.time * .09 + thing.phase) * 1.1;
+        thing.wake.position.set(thing.mesh.position.x, -.74, thing.mesh.position.z);
+      }
+      thing.mesh.visible = thing.wake.visible = !this.contacting;
+    }
+    for (const cloud of this.clouds) {
+      const across = (cloud.across + (still ? 0 : this.time * cloud.speed / 90)) % 1;
+      // Clouds sail over the whole map from left to right, below the islands.
+      cloud.mesh.position.set(0, 0, 0).addScaledVector(RIGHT, across * 100 - 50).addScaledVector(NORTH, cloud.depth * 80 - 40).setY(-.7);
+      cloud.mesh.visible = !this.contacting;
+    }
   }
 
   // Routes between branches ------------------------------------------------
@@ -486,6 +608,7 @@ export class View {
   setWorld(world) {
     this.world = world;
     this.contacting = this.chosen = this.sent = null;
+    for (const effect of [this.sparks, this.motes, this.puffs, this.glints, this.gifts]) effect?.clear();
     for (const place of this.places) {
       for (const worker of [...place.crew, ...place.flyers]) {
         this.scene.remove(worker.body, worker.shadow);
@@ -500,7 +623,15 @@ export class View {
   celebrate(branch) {
     const place = this.places[branch.stage - 1];
     // When wishes finish close together, let the current celebration end first.
-    if (place.party >= CELEBRATION) place.party = 0;
+    if (place.party < CELEBRATION) return;
+    place.party = 0;
+    if (this.calm) return;
+    this.gifts?.burst(place.home);
+    for (let i = 0; i < 34; i++) {
+      const angle = Math.random() * Math.PI * 2, out = 1 + Math.random() * 3.5;
+      this.sparks.add({ at: place.home.clone().setY(2.6), speed: new THREE.Vector3(Math.cos(angle) * out, 1.5 + Math.random() * 4, Math.sin(angle) * out),
+        life: 1 + Math.random() * .8, size: .35 + Math.random() * .35, color: SPARKS[i % 5], fall: 5, spin: 3 });
+    }
   }
 
   #tints() {
@@ -512,10 +643,7 @@ export class View {
       place.treeMesh?.material.color.copy(sender ? (target ? CHOSEN : DIM) : asleep);
       for (const { item, mesh } of place.nodes)
         mesh.material.color.copy(!sender ? asleep : target && this.world.missingForRequest(sender, item) > 0 ? NEEDED : ASLEEP);
-      for (const part of place.parts) {
-        part.material.color.copy(part.userData.color);
-        if (sender) part.material.color.multiplyScalar(.18);
-      }
+      place.scenery?.material.color.copy(sender ? (target ? WHITE : SHADE) : asleep);
     });
   }
 
@@ -612,6 +740,10 @@ export class View {
       worker.person.renderOrder = 2;
       worker.step += step * 4;
       this.#pose(worker, ground, radio.height, 1, Math.sin(worker.step) * 3);
+      // Messengers leave the same trail while they fly.
+      if (!this.calm && !this.contacting && step > 0 && radio.height > .05 && Math.random() < step * 14)
+        this.sparks.add({ at: worker.body.position.clone().addScaledVector(RIGHT, worker.right ? -.7 : .7).addScaledVector(UP, .3),
+          life: 1.1, size: .34, color: TRAIL[Math.random() * 3 | 0], spin: 2 });
     });
   }
 
@@ -632,6 +764,15 @@ export class View {
     else if (trip.gathering) this.#pose(worker, ground, 0, .9 + hop * .16, 0);
     else this.#pose(worker, ground, hop * .16, .93 + Math.min(1, hop * 2.5) * .09, wave * 6);
     worker.cargo.visible = trip.carrying && !this.contacting;
+    if (this.calm || this.contacting || !moving || step <= 0) return;
+    if (trip.role === ROLES.delivery) {
+      if (Math.random() < step * 16)
+        this.sparks.add({ at: worker.body.position.clone().addScaledVector(RIGHT, worker.right ? -.7 : .7).addScaledVector(UP, .25 + Math.random() * .35),
+          speed: new THREE.Vector3(0, .25, 0), life: 1.1, size: .34 + Math.random() * .24, color: TRAIL[Math.random() * 3 | 0], spin: 2 });
+    } else if (trip.gathering && Math.random() < step * 5) {
+      this.puffs.add({ at: ground.clone().addScaledVector(RIGHT, (Math.random() - .5) * 1.1).setY(.25),
+        speed: new THREE.Vector3(0, .9, 0), life: .7, size: .5, color: CLOUD });
+    }
   }
 
   #rest(worker, place, index, step) {
@@ -674,6 +815,7 @@ export class View {
     this.#tints();
     this.#animateRoutes();
     this.#animateWeather();
+    this.#ambient(step);
     this.places.forEach((place, i) => {
       this.#animateParty(place, step);
       this.#animateLights(this.world.branches[i], place, step);

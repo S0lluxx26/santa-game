@@ -918,7 +918,7 @@ export class Screens {
       el('b', {}, S('mode_' + id)), el('small', {}, S(`mode_${id}_info`))));
     const korean = settings.language === 0;
     const start = el('button.start', { onclick: () => this.#newGame() }, korean ? el('img', { src: 'assets/ui/start-ko.webp', alt: T('게임 시작') }) : el('span', {}, T('게임 시작')));
-    this.titleScreen = this.#window('title', el('.picture'),
+    this.titleScreen = this.#window('title', el('.picture'), settings.calm ? null : el('.snowfall'),
       el('.languages', {}, ...languages),
       el('.corner', {}, button(T('설정'), 'dark', () => this.#settings()), button(T('게임 방법'), 'green', () => this.#guide()), button('★ ' + S('records'), 'green', () => this.#records())),
       el('.choices', {},
@@ -1145,6 +1145,7 @@ export class Screens {
     const { record, best, fresh } = this.#remember();
     if (world.cleared) fanfare(); else comfort();
     const layer = this.#window('result', el(`.picture.${world.cleared ? 'clear' : 'gameover'}`, { role: 'img', ariaLabel: T(world.cleared ? '게임 클리어!' : '게임 종료') }),
+      world.cleared && !settings.calm ? el('.snowfall') : null,
       el('.ending', {}, el('.ending-stars', {}, stars(world.stars)),
         el('b', {}, S('score', world.score.toLocaleString('en')) + '  ·  ' + (record ? S('record') : S('best', best.score.toLocaleString('en')))),
         el('p', {}, S(!world.cleared ? 'end_lose' : world.mode === 'story' ? 'end_win' : 'end_short')),

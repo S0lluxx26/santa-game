@@ -202,6 +202,16 @@ b.coast { background: #43a1aa; } b.summer { background: #559b56; } b.desert { ba
 /* Title and result */
 .picture { position: absolute; inset: 0; background: url(assets/scenes/title.webp) center / contain no-repeat; }
 .title { background: #6f97c2; } .result { background: #000; }
+/* Snow that falls in front of the title and the winning picture. Two layers at different speeds. */
+.snowfall { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.snowfall::before, .snowfall::after { content: ''; position: absolute; inset: -480px 0 0; background-repeat: repeat;
+  background-image: radial-gradient(circle 3px at 40px 60px, #fff 60%, transparent), radial-gradient(circle 2px at 190px 130px, #fff 60%, transparent),
+    radial-gradient(circle 4px at 120px 300px, rgb(255 255 255 / .9) 50%, transparent), radial-gradient(circle 2px at 280px 390px, #fff 60%, transparent),
+    radial-gradient(circle 3px at 330px 220px, rgb(255 255 255 / .8) 50%, transparent);
+  background-size: 360px 480px; animation: snowfall 16s linear infinite; will-change: transform; }
+.snowfall::after { left: -180px; opacity: .6; animation-duration: 26s; }
+@keyframes snowfall { to { transform: translate3d(36px, 480px, 0); } }
+@media (prefers-reduced-motion: reduce) { .snowfall { display: none; } }
 .picture.clear { background-image: url(assets/scenes/clear.webp); } .picture.gameover { background-image: url(assets/scenes/gameover.webp); }
 .languages { position: absolute; top: .24rem; left: .24rem; display: flex; gap: .08rem; background: rgb(20 36 41 / .85); border-radius: .18rem; padding: .08rem; } .languages button { min-width: 1.4rem; }
 .corner { position: absolute; top: .24rem; right: .24rem; display: grid; gap: .12rem; } .corner button { min-width: 1.9rem; min-height: .56rem; }
