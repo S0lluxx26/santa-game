@@ -1,5 +1,13 @@
 // Texts of the web version: Korean, Chinese, Japanese, English, Vietnamese.
 export const lines = {
+  routeStock: ['보유 {0} · 진행 중인 소원 {1}개 필요 · 다음 편지 {2}개 필요','库存 {0} · 当前心愿需要 {1} · 后续来信需要 {2}','在庫 {0} · 受注分 {1} · 次の手紙 {2}','In stock {0} · Active wishes need {1} · Upcoming letters need {2}','Kho {0} · Đang cần {1} · Thư sắp tới cần {2}'],
+  starRoute: ['별빛 길','星光航线','星の航路','Starlight route','Tuyến sao'],
+  offerLight: ['크리스마스 전까지 {0} 2개를 나눠 주세요. 소원에 쓸 재료가 줄어요.','圣诞节前分享2份{0}。库存也用于实现心愿。','クリスマスまでに{0}を2個分けよう。願いに使う在庫も減ります。','Share 2 {0} before Christmas. These come from your wish supplies.','Chia sẻ 2 {0} trước Giáng sinh từ kho dành cho điều ước.'],
+  starFlight: ['올해 비행 속도 +35%','今年航速 +35%','今年の飛行速度 +35%','Flights +35% this year','Tốc độ bay +35% năm nay'],
+  starShield: ['올해 신뢰도 하락 1회 방어','今年少损失1点信任','今年の信頼低下を1軽減','Protect 1 heart this Christmas','Giữ 1 tim dịp Giáng sinh này'],
+  lightSaved: ['별빛으로 하트 1개를 지켰어요!','星光守住了1颗心！','星の光がハートを1つ守った！','Starlight saved one heart!','Ánh sao đã giữ lại một tim!'],
+  lightCount: ['밝힌 길 {0}/8','已点亮 {0}/8','点灯した航路 {0}/8','Routes lit {0}/8','Đã thắp sáng {0}/8'],
+  lightWait: ['직원이 돌아오면 다시 시도하세요.','请等员工回来后再试。','スタッフが戻ったら再度お試しください。','Try again when a worker returns.','Thử lại khi nhân viên trở về.'],
   village: ['마을 꾸미기','装扮村庄','村づくり','Village','Trang trí làng'],
   buildTrack: ['업그레이드 {0}회 · 1 오두막 / 3 공방 / 6 종탑','升级 {0} 次 · 1 木屋 / 3 工坊 / 6 钟楼','強化 {0}回 · 1 小屋 / 3 工房 / 6 鐘楼','{0} upgrades · 1 Lodge / 3 Workshop / 6 Tower','{0} nâng cấp · 1 Nhà / 3 Xưởng / 6 Tháp'],
   team: ['팀장','队长','リーダー','Captain','Đội trưởng'],

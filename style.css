@@ -400,6 +400,14 @@ header::before { content: ""; position: absolute; left: .3rem; right: .3rem; top
 .ready-goal i { position: absolute; top: 0; height: 100%; border-left: .03rem solid var(--green); font: bold .2rem/1 sans-serif; padding-top: .3rem; color: #b27a00; white-space: nowrap; }
 .plan .ready-count { font-weight: bold; color: var(--green); }
 .plan .heading { flex-wrap: wrap; }
+.star-route { margin: 10px 0; padding: 12px; background: #17394c; color: #fff8dc; border-radius: 12px; font-size: max(15px,.25rem); }
+.star-route strong { display:block; color: #ffda7b; text-wrap:balance; }
+.star-route > span { display:block; font-size:.9em; margin-top:3px; }
+.star-route p { font-size: max(14px,.22rem); margin: 7px 0; }
+.route-actions { display:flex; gap:7px; flex-wrap:wrap; }
+.star-route .route-stock { color:#a7e8da; }
+.route-actions button { flex:1 1 140px; min-height:44px; font-size:inherit; background:#ffe099; color:#233f44; font-weight:bold; }
+.route-actions button:disabled { background:#345668; color:#e0e9ef; cursor:default; }
 .plan .heading button, .village button, .rescue, .village-link { min-height: 44px; font-size: max(14px,.24rem); }
 .village .choices-row { display:flex; flex-wrap:wrap; gap:7px; }
 .village button { flex: 1 1 25%; padding: 6px 10px; font-weight:bold; }

@@ -4,6 +4,45 @@ import { World, seeded } from '../js/world.js';
 
 const restore = world => World.restore(JSON.parse(JSON.stringify(world.capture())));
 
+test('one shared route per year trades real stock for faster flights or a heart', () => {
+  for (const kind of ['shield','flight']) {
+    let w = new World(1, seeded(10));
+    assert.equal(w.invitation, null);
+    w.advance(100);
+    const {from,to,item} = w.invitation;
+    from.stocked.clear();
+    from.deposit(item, 1);
+    assert.equal(w.lightRoute(kind), false);
+    from.deposit(item, 1);
+    assert.ok(w.lightRoute(kind));
+    assert.equal(from.stock(item), 0);
+    assert.equal(w.flightBoost, kind === 'flight' ? 1.35 : 1);
+    w = restore(w);
+    assert.equal(w.invitation.choice, kind);
+    assert.equal(w.lightRoute('shield'), false);
+    w.elapsed = w.yearSeconds*359/365-.01;
+    w.nextVacation = w.yearSeconds;
+    w.nextArrival = Infinity;
+    for (const b of w.branches) b.missions = [];
+    w.branches[0].missions.push({...from.missions[0],complete:false,accepted:true});
+    w.advance(.02);
+    assert.equal(w.lastFailed,1);
+    assert.equal(w.trust,kind === 'shield' ? 5 : 4);
+    assert.equal(w.flightBoost,1);
+    assert.equal(w.invitation,null);
+    w.advance(5);
+    assert.equal(w.invitation.from.id,to.id);
+    assert.equal(w.invitation.choice,undefined);
+    for (const [year, pair] of [[2,[1,3]], [3,[3,4]], [4,[2,5]], [5,[4,6]], [6,[6,1]], [7,[5,2]]]) {
+      for (const b of w.branches) b.unlocked = b.stage <= year+1;
+      const route = w.routeAt(year);
+      assert.deepEqual([route.from.stage,route.to.stage],pair);
+      assert.ok(route.from.makes(route.item));
+    }
+  }
+  assert.equal(new World(1, seeded(3), 'daily').invitation,null);
+});
+
 test('upgrades build the village, captain stats agree with previews and old saves still work', () => {
   const w = new World(1, seeded(5)), b = w.branches[0];
   w.gold = 3000;

@@ -7,6 +7,7 @@ import { LOOKS, layout, loadModels, merge, solid } from './scenery.js';
 import { GiftBurst, Particles } from './effects.js';
 
 const SITES = [[3.6,2.8],[4.5,3.2],[4.5,2.1],[-3.5,2.8],[3.35,3.3],[3.6,2.7]];
+const BEACONS = [[5.25,1.85],[3.45,.5],[5.5,.35],[-5.2,1.6],[4.8,2.35],[5.4,1.65]];
 const TRIMS = [[],[0x73dcff,0xf1fcff],[0xff72c4,0x92ff89]].map(pair => pair.map(c => new THREE.Color(c)));
 const COATS = [0xffffff,0x158eea,0x913bd5].map(hex => new THREE.Color(hex));
 
@@ -232,14 +233,28 @@ export class View {
 
   async #models() {
     const models = this.models = await loadModels('assets/models.bin');
-    for (const place of this.places) {
+    for (const [index,place] of this.places.entries()) {
       const look = place.look = LOOKS[place.spec.id];
-      // The base, stones and props of one island are one shape, turned to face the camera like the pictures.
-      const scenery = merge(models, layout(look, place.spec.items));
+      // The plot's original pines and lamps disappear only when the lodge is built.
+      const [x,y] = SITES[index];
+      const onPlot = ([,u,v]) => Math.abs(u-x)<2.25 && Math.abs(v-y)<1.86;
+      const scenery = merge(models, layout({...look,props:look.props.filter(p=>!onPlot(p))}, place.spec.items));
       place.scenery = new THREE.Mesh(scenery.geometry, solid());
       place.scenery.rotation.y = -Math.PI / 4;
       place.root.add(place.scenery);
       place.lamps = (scenery.anchors.glow ?? []).map(spot => this.#glowAt(place.root, spot.applyAxisAngle(SKY, -Math.PI / 4), 1.25, 0xffd56b));
+      const props = look.props.filter(onPlot);
+      if (props.length) {
+        const plot = merge(models,layout({...look,props},[]).slice(1));
+        place.plot = new THREE.Mesh(plot.geometry,place.scenery.material);
+        place.plot.rotation.y = -Math.PI / 4;
+        place.root.add(place.plot);
+        for (const spot of plot.anchors.glow ?? []) {
+          const lamp = this.#glowAt(place.root,spot.applyAxisAngle(SKY,-Math.PI/4),1.25,0xffd56b);
+          lamp.userData.plot = true;
+          place.lamps.push(lamp);
+        }
+      }
 
       const tree = models[look.tree];
       place.treeMesh = new THREE.Mesh(tree.geometry, solid());
@@ -263,6 +278,15 @@ export class View {
         site.position.copy(RIGHT).multiplyScalar(x).addScaledVector(NORTH,y);
         site.rotation.y = -Math.PI / 4 + .24;
         place.root.add(site);
+        if (parts.beacon) {
+          const beacon = place.beacon = new THREE.Mesh(parts.beacon.geometry,this.villageMaterial);
+          const [east,north] = BEACONS[i];
+          beacon.position.copy(RIGHT).multiplyScalar(east).addScaledVector(NORTH,north);
+          beacon.rotation.y = -Math.PI/4;
+          beacon.scale.setScalar(.8);
+          place.root.add(beacon);
+          place.signal = this.#glowAt(place.root,beacon.position.clone().setY(1.42),1.55,0xffbd3b);
+        }
         for (const key of ['lodge','wing','tower']) site.add(new THREE.Mesh(parts[key].geometry,this.villageMaterial));
         const locations = [];
         for (const x of [-2.6,2.6,-3.6,3.6,-4.6,4.6,-5.6,5.6]) {
@@ -280,10 +304,15 @@ export class View {
   #village(branch, place) {
     if (!place.site) return;
     const tier = branch.village;
+    if (place.plot) place.plot.visible = !tier;
     place.site.visible = branch.unlocked && tier > 0 && !this.contacting;
     place.site.children[1].visible = tier >= 2;
     place.site.children[2].visible = tier >= 3;
-    place.site.scale.setScalar(.88 + Math.min(branch.builds, 12)*.025);
+    place.site.scale.setScalar(.65 + Math.min(branch.builds, 12)*.012);
+    if (place.beacon) {
+      place.beacon.visible = place.signal.visible = !this.contacting && this.litIslands.has(branch);
+      place.signal.material.opacity = this.calm ? .62 : .6 + .18*Math.sin(this.time*3);
+    }
     place.lanterns.count = Math.min(place.lanterns.instanceMatrix.count, branch.builds);
     place.lanterns.visible = place.site.visible;
   }
@@ -359,7 +388,7 @@ export class View {
     place.topGlow.material.opacity = (.3 + .45 * lit / LIGHTS) * beat;
     place.topGlow.scale.setScalar(place.topGlow.userData.size * (.8 + .5 * lit / LIGHTS) * beat);
     for (const lamp of place.lamps) {
-      lamp.visible = branch.unlocked && !this.contacting;
+      lamp.visible = branch.unlocked && !this.contacting && (!lamp.userData.plot || place.plot.visible);
       lamp.material.opacity = .42 * beat;
     }
   }
@@ -444,6 +473,8 @@ export class View {
   }
 
   #animateRoutes() {
+    this.litIslands ??= new Set();
+    this.litIslands.clear();
     const { branches } = this.world, open = branches.map((_, i) => i).filter(i => branches[i].unlocked);
     const home = i => this.places[i].home, key = open.join();
     if (key !== this.routeKey) {
@@ -459,6 +490,17 @@ export class View {
     // A route in use is bright, and its dots move the same way as the sleigh.
     this.busyRoutes.visible = !this.contacting;
     this.busyRoutes.count = 0;
+    this.world.links.forEach((choice, year) => {
+      if (!choice) return;
+      const route = this.world.routeAt(year);
+      if (!route) return;
+      const {from,to} = route;
+      this.litIslands.add(from);
+      this.litIslands.add(to);
+      if (year !== this.world.rotation) return;
+      const a = home(from.stage-1), b = home(to.stage-1);
+      this.#line(this.busyRoutes, a, b, 1.12, this.calm ? .5 : this.time % 1, STAR);
+    });
     const drawn = new Set(), shift = this.time * 1.6 % 1;
     for (const branch of branches) for (const job of branch.jobs) {
       if (job.role === ROLES.gathering) continue;
@@ -703,6 +745,7 @@ export class View {
     worker.coat.value = COATS[outfit];
     if (this.hats && outfit && !worker.hat) {
       worker.hat = new THREE.Mesh(this.hats[outfit], this.villageMaterial);
+      worker.hat.scale.setScalar(.8);
       worker.hat.position.copy(UP).multiplyScalar(.48).addScaledVector(BACK,.18);
       worker.hat.position.y += .75;
       worker.body.add(worker.hat);

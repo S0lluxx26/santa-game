@@ -44,6 +44,13 @@ The star timer shows the bonus for completing another wish before the combo expi
 
 ## Build a village
 
+In Story mode, look for the star on **Plan** after Winter 2 opens in June.
+Each year a different pair of islands can light a route. Spend two supplies from
+the sending island before Christmas or keep them for upcoming wishes.
+Choose either 35% faster new flights across the team for the rest of the year
+or protection against one lost heart at Christmas. A missed wish still counts
+as missed. The beacons stay lit across years and saves.
+
 Buy upgrades at an island tree. The first adds a lodge, the third adds a workshop and the sixth
 adds a tower. Lanterns appear along the path. Existing saves use the same upgrade totals.
 Open **Plan → Village** to choose an island, change its lights and assign a captain. Santa keeps

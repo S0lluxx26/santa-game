@@ -17,6 +17,8 @@ const UPGRADE_KEYS = { 0: 'harvestSeconds', 1: 'storage', 2: 'workers', 4: 'grou
 export const DIFFICULTY = { easy: 0, normal: 1, hard: 2 };
 
 const WISH_CUTOFF_DAY = 273;      // October 1
+// Story year → donor, recipient and donor's material slot (zero based).
+const ROUTES = [[0,1,0],[1,0,1],[0,2,1],[2,3,3],[1,4,0],[3,5,2],[5,0,1],[4,1,0]];
 const CHRISTMAS_END_DAY = 359;    // December 26
 const WARNINGS = [[267, 3], [328, 1]];
 const REGIONS_BY_YEAR = [1, 2, 3, 4, 5, 5, 6, 6, 7];
@@ -229,6 +231,7 @@ export class World {
     this.dailyPaid = false;
     this.outfit = 0;
     this.rescues = 0;
+    this.links = [];
     this.finalYear = modes[mode].years;
     this.picked = [];              // gift cards
     this.perks = perksOf([]);
@@ -384,9 +387,31 @@ export class World {
       this.#emit('weather', e, step);
     }
   }
+  // Each winter the islands can share supplies once. Demand and stock compete.
+  routeAt(year) {
+    if (!ROUTES[year]) return null;
+    const [a,b,index] = ROUTES[year];
+    const from = this.branches[a], to = this.branches[b];
+    if (!from.unlocked || !to.unlocked) return null;
+    return { from, to, item:from.items[index], cost:2, choice:this.links[year] };
+  }
+  get invitation() {
+    if (this.mode !== 'story' || this.over || this.yearPending || this.deadlinesProcessed >= this.finalYear) return null;
+    return this.routeAt(this.rotation);
+  }
+  lightRoute(choice) {
+    const offer = this.invitation;
+    if (!offer || offer.choice || this.cardOffer || !['flight','shield'].includes(choice)) return false;
+    const {from,item,cost} = offer;
+    if (from.stock(item) < cost) return false;
+    for (let i=0;i<cost;i++) from.take(item);
+    this.links[this.rotation] = choice;
+    return true;
+  }
+  get flightBoost() { return this.links[this.rotation] === 'flight' && this.deadlinesProcessed === this.rotation ? 1.35 : 1; }
   #flight(from, to) {
     const slow = !this.perks.calm && (this.eventAt(from, 'storm') || this.eventAt(to, 'storm'));
-    return from.flightSpeed * (slow ? eventKinds.storm.speed : 1);
+    return from.flightSpeed * this.flightBoost * (slow ? eventKinds.storm.speed : 1);
   }
   // Days left to continue the current combo.
   get streakLeft() {
@@ -532,9 +557,10 @@ export class World {
       this.lifetimeFailed += this.lastFailed;
       this.timed += this.branches.reduce((n, b) => n + count(b.missions, w => !w.complete && w.due !== undefined && (!w.extra || w.accepted)), 0);
       this.lastTrustGain = this.lastFailed ? 0 : Math.min(MOST_TRUST - this.trust, rules.trustForPerfectYear);
-      this.trust = Math.max(0, this.trust - this.lastFailed) + this.lastTrustGain;
+      const shield = this.lastFailed && this.links[this.rotation] === 'shield' ? 1 : 0;
+      this.trust = Math.max(0, this.trust - this.lastFailed + shield) + this.lastTrustGain;
       if (!this.lastFailed) this.perfectYears++;
-      this.report = { year: this.rotation + 1, done: this.yearDone, failed: this.lastFailed, trust: this.lastTrustGain - this.lastFailed, gold: this.totalEarned - this.yearEarned, ready: this.yearReady };
+      this.report = { year: this.rotation + 1, done: this.yearDone, failed: this.lastFailed, shield, trust: this.lastTrustGain - this.lastFailed + shield, gold: this.totalEarned - this.yearEarned, ready: this.yearReady };
       this.yearDone = [];
       this.yearReady = 0;
       this.yearEarned = this.totalEarned;
@@ -1025,6 +1051,7 @@ export class World {
     const web = !rules.cards ? {} : { web: {
       mode: this.mode, day: this.day, picked: [...this.picked], cardOffer: this.cardOffer && [...this.cardOffer], events: this.events.map(e => ({ ...e })),
       dailyPaid: this.dailyPaid, rescues: this.rescues, outfit: this.outfit,
+      links: [...this.links],
       streak: this.streak, bestStreak: this.bestStreak, lastDone: this.streak ? this.lastDone : -1, perfectYears: this.perfectYears, bonusDone: this.bonusDone,
       yearDone: [...this.yearDone], yearEarned: this.yearEarned, random: this.random.state?.() ?? -1,
       ...(rules.plan ? { coming: this.coming.map(l => ({ id: l.spec.id, branch: l.branch.stage - 1 })), timed: this.timed, ready: this.ready, yearReady: this.yearReady } : {}) } };
@@ -1108,6 +1135,8 @@ export class World {
       const { web } = save, known = list => { if (!list.every(id => cards[id])) throw new Error('Unknown card in save data.'); return [...list]; };
       this.day = whole(web.day ?? 0);
       this.dailyPaid = !!web.dailyPaid;
+      if (this.mode === 'story' && Array.isArray(web.links))
+        this.links = web.links.slice(0,this.rotation+1).map(x => ['flight','shield'].includes(x) ? x : null);
       this.rescues = whole(web.rescues ?? 0);
       this.outfit = whole(web.outfit ?? 0, 0, 2);
       this.picked = known(web.picked);

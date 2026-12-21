@@ -428,7 +428,9 @@ export class Screens {
       if (i < chips.length) { write(node, chips[i][1]); node.className = 'chip ' + chips[i][0]; }
     });
     if (rules.plan) {
-      show(this.planMark, this.#freeElf());
+      const offer = world.invitation;
+      write(this.planMark, offer && !offer.choice ? '★' : '!');
+      show(this.planMark, !!(offer && !offer.choice) || this.#freeElf());
       for (const { branch, wish, bar, text } of this.readyBars ?? []) {
         const left = world.readyLeft(branch, wish), days = Math.ceil((wish.due - world.now) * 365 / world.yearSeconds);
         show(bar, left > 0);
@@ -726,7 +728,7 @@ export class Screens {
       sheet.scrollTop = at;
       return;
     }
-    sheet.replaceChildren(heading, ...(daily ? [daily] : []),
+    sheet.replaceChildren(heading, ...(daily ? [daily] : []), ...(world.invitation ? [this.#routePanel()] : []),
       el('.plan-top', {},
         el('section', {}, el('h3', {}, S('letters')), ...(letters.length ? letters : [el('p', {}, S('no_letters'))]),
           ...(events.length ? [el('h3', {}, S('events')), ...events] : [])),
@@ -739,6 +741,46 @@ export class Screens {
         el('.plan-name', {}, el('strong', {}, el(`i.dot.${branch.id}`), T(branch.name)), el('.elf-row', {}, ...ELVES.map(kind => elf(branch, kind)))),
         el('.keeps', {}, ...branch.items.map(item => keep(branch, item)))))));
     sheet.scrollTop = at;
+  }
+
+  #routePanel() {
+    const w = this.world, {from,to,item,cost,choice} = w.invitation;
+    const title = el('strong', {}, '★ ' + S('starRoute') + ' · ' + T(from.name) + ' → ' + T(to.name));
+    const count = el('span', {}, S('lightCount', w.links.filter(Boolean).length));
+    const panel = el('section.star-route', {}, title, count);
+    if (choice) {
+      panel.append(el('p', {}, '✓ ' + S(choice === 'shield' ? 'starShield' : 'starFlight')));
+      return panel;
+    }
+    const have = from.stock(item);
+    const actions = el('.route-actions');
+    const demand = w.branches.reduce((n,b) => n+b.required(item),0);
+    const upcoming = w.letters.reduce((n,l) => n+l.spec.required.filter(x=>x===item).length,0);
+    panel.append(el('p', {}, S('offerLight', T(item))),
+      el('p.route-stock', {}, S('routeStock', have, demand, upcoming)), actions);
+    const pending = w.orders.filter(o => o.destination === from && o.item === item).length;
+    const gather = button(have + '/' + cost + ' · ' + (pending + have >= cost ? S('incoming') : S('gather_item', T(item))), 'green', () => {
+      for (let n = have + pending; n < cost; n++) if (w.gatherByHand(from,item)) break;
+      this.#closePlan();
+      this.view.focusOn(from.stage-1);
+    });
+    if (have < cost) {
+      gather.disabled = pending + have >= cost || !from.free;
+      actions.append(gather);
+      if (!from.free && have + pending < cost) panel.append(el('p', {}, S('lightWait')));
+    }
+    for (const kind of ['flight','shield']) {
+      const node = button(S(kind === 'flight' ? 'starFlight' : 'starShield'), 'green.'+kind, () => {
+        if (!w.lightRoute(kind)) return;
+        this.#closePlan();
+        this.view.focusOn(to.stage-1);
+        this.view.celebrate(to);
+        this.#notify('★ ' + S('lightCount', w.links.filter(Boolean).length));
+      });
+      node.disabled = have < cost;
+      actions.append(node);
+    }
+    return panel;
   }
 
   #village(redraw) {
@@ -1241,6 +1283,7 @@ export class Screens {
     const id = report.done[Math.floor(Math.random() * report.done.length)], wish = missions.find(mission => mission.id === id);
     if (report.failed) comfort(); else fanfare();
     this.report = this.#window('dim', el('.sheet.report', {}, el('h1', {}, S('report', report.year)), starPicture(world.finalYear, report.year),
+      world.mode === 'story' ? el('p', {}, '★ ' + S('lightCount', world.links.filter(Boolean).length) + (report.shield ? ' · ' + S('lightSaved') : '')) : null,
       el('.grid', {}, line(S('report_done'), report.done.length), line(S('report_missed'), report.failed), rules.plan ? line(S('report_ready'), `${report.ready ?? 0} / ${report.done.length}`) : null,
         line(S('report_gold'), `${report.gold} G`), line(S('report_trust'), `♥ ${world.trust}/5${report.trust ? ` (${report.trust > 0 ? '+' : ''}${report.trust})` : ''}`)),
       wish ? el('.letter', {}, el('b', {}, S('letter')), el('p', {}, settings.language ? T(wish.id) : wish.text), el('p.reply', {}, S('thanks_' + wish.category))) : null,
