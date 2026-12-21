@@ -101,7 +101,7 @@ export class Screens {
     this.world = world;
     this.selected = world.branches[0];
     // Draw the lists again, because their buttons belong to one world.
-    this.shownWishes = this.shownTasks = this.shownStock = null;
+    this.shownWishes = this.shownTasks = this.shownWishState = null;
     this.menu = null;            // null, tree, assign, contact or upgrade
     this.page = 0;
     this.speed = 1;
@@ -360,7 +360,9 @@ export class Screens {
   }
 
   #unlockText(branch) {
-    return branch.stage === 2 ? T('1년 차 6월에 자동 해금') : F('{0}년 차에 자동 해금', branch.stage);
+    const year = this.world.unlockYear(branch);
+    if (year > this.world.finalYear) return S('story_only');
+    return branch.stage === 2 ? T('1년 차 6월에 자동 해금') : F('{0}년 차에 자동 해금', year);
   }
 
   #updateStatus() {
@@ -450,7 +452,7 @@ export class Screens {
     for (const accepted of [true, false])
       for (const branch of world.branches)
         for (const wish of branch.missions)
-          if (!wish.complete && wish.accepted === accepted) wishes.push({ branch, wish });
+          if (!wish.complete && !wish.expired && wish.accepted === accepted) wishes.push({ branch, wish });
     const pages = Math.max(1, Math.ceil(wishes.length / PAGE));
     this.page = Math.min(pages - 1, Math.max(0, this.page));
     write(this.wishTitle, wishes.length ? F('전체 지부 의뢰    {0}건', wishes.length) : T('새 의뢰를 기다리는 중이에요.'));
@@ -777,14 +779,18 @@ export class Screens {
     }, { passive: true });
     addEventListener('resize', () => this.#resize());
     addEventListener('keydown', event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.code === 'Escape') this.#escape();
       if (!this.waiting && !event.repeat && this.menu !== 'upgrade' && this.menu !== 'contact') {
         if (event.code === 'KeyP') this.#plan();
-        if (event.code === 'Space') { event.preventDefault(); this.#nextWorker(); }
+        if (event.code === 'Space' && !event.target.closest?.('button, input, select, textarea')) {
+          event.preventDefault();
+          this.#nextWorker();
+        }
         const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
         if (digit && !this.taskBar.hidden) this.taskButtons.children[digit[1] - 1]?.click();
       }
-      if (!event.ctrlKey && !event.metaKey && !event.altKey) this.keys.add(event.code);
+      this.keys.add(event.code);
     });
     addEventListener('keyup', event => this.keys.delete(event.code));
     addEventListener('blur', () => { this.keys.clear(); this.save(); });
@@ -929,9 +935,13 @@ export class Screens {
       if (rules.plan && !this.menu && !this.waiting && !world.over && this.coach < 0 && world.lifetimeCompleted > 0 && world.letters.length && !load('seen.plan'))
         this.#showTutorial([S('plan_tip_1'), S('plan_tip_2')], S('plan'), 'seen.plan', () => this.#plan());
     }
-    // Workers also bring materials home without any message.
-    const stock = world.branches.reduce((sum, branch) => sum + branch.stockVersion, 0);
-    if (stock !== this.shownStock) { this.shownStock = stock; this.#wishList(); }
+    // Returning couriers can make Ask available without changing stock.
+    const state = [world.wishVersion, ...world.branches.flatMap(b => [b.stockVersion, b.free]),
+      ...world.events.map(event => event.told)].join();
+    if (state !== this.shownWishState) {
+      this.shownWishState = state;
+      if (!this.dirty) this.#wishList();
+    }
     if (this.dirty) this.#refresh();
     if (!this.notice.hidden && performance.now() > this.noticeUntil) show(this.notice, false);
     if (!this.notice.hidden) this.#placeNotice();
@@ -1000,6 +1010,7 @@ export class Screens {
     this.loadFailed = false;
     this.#setWorld(world);
     this.difficulty = world.difficulty;
+    this.mode = world.mode;
     playMusic('game');
   }
   #newGame() {

@@ -26,15 +26,17 @@ everything before Christmas.
 
 A light version of the game for the browser, made with [three.js](https://threejs.org). It needs no Unity, no
 installation and no build step. The music is loaded only after the first click.
-[DESIGN.md](DESIGN.md) explains the rules that only the web version has, and why they were added.
+Story mode spans eight years and six islands. Short and Daily run for four years with five playable islands.
 
 ## Run it on your computer
 
 The files must come from a web server, so double-clicking `index.html` is not enough. From the project folder:
 
-    npx http-server SANTA_Web
+    npx http-server .
 
 Then open the address it prints.
+
+Run the game logic tests with Node.js 22.12 or newer using `node --test tests/world.test.mjs`.
 
 ## Put it online
 

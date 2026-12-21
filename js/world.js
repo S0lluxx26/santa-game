@@ -154,10 +154,10 @@ export class Branch {
   get wishCapacity() { return (this.#stats(UPGRADES.wishCapacity).wishCapacity || 1) + this.perks.wishCapacity; }
   get totalAssigned() { return this.assigned[0] + this.assigned[1] + this.assigned[2]; }
   get completed() { return count(this.missions, w => w.complete); }
-  get acceptedCount() { return count(this.missions, w => w.accepted && !w.complete); }
-  get waiting() { return count(this.missions, w => !w.accepted); }
+  get acceptedCount() { return count(this.missions, w => w.accepted && !w.complete && !w.expired); }
+  get waiting() { return count(this.missions, w => !w.accepted && !w.expired); }
   get offered() {
-    return (rules.bonusByChoice && this.missions.find(w => !w.accepted && !w.extra)) || this.missions.find(w => !w.accepted);
+    return (rules.bonusByChoice && this.missions.find(w => !w.expired && !w.accepted && !w.extra)) || this.missions.find(w => !w.expired && !w.accepted);
   }
   makes(item) { return this.items.includes(item); }
   stock(item) { return this.stocked.get(item)?.length ?? 0; }
@@ -175,7 +175,7 @@ export class Branch {
   required(item) {
     let total = 0;
     for (const wish of this.missions)
-      if (wish.accepted && !wish.complete) total += count(wish.spec.required, name => name === item);
+      if (wish.accepted && !wish.complete && !wish.expired) total += count(wish.spec.required, name => name === item);
     return total;
   }
   // Ground offsets are measured along screen-right and screen-up.
@@ -280,6 +280,9 @@ export class World {
     this.nextUnlock = this.yearSeconds * 151 / 365;
   }
 
+  unlockYear(branch) {
+    return branch.stage <= 2 ? 1 : branch.stage - Number(!!modes[this.mode].quick);
+  }
   get endTime() { return this.finalYear * this.yearSeconds; }
   get cleared() { return this.trust > 0 && this.elapsed >= this.endTime; }
   get over() { return this.trust === 0 || this.cleared; }
@@ -462,8 +465,8 @@ export class World {
         const branch = this.branches[this.nextUnlockIndex++];
         branch.unlocked = true;
         this.newlyUnlocked = branch;
-        this.nextUnlock = this.nextUnlockIndex >= this.branches.length ? Infinity
-          : this.nextUnlockIndex === 2 ? (modes[this.mode].quick ? 1 : 2) * year : this.nextUnlock + year;
+        const next = this.branches[this.nextUnlockIndex];
+        this.nextUnlock = next && this.unlockYear(next) <= this.finalYear ? (this.unlockYear(next) - 1) * year : Infinity;
         this.#emit('changed', branch, '{0}이(가) 열렸어요.', branch.name);
         continue;
       }
@@ -501,6 +504,7 @@ export class World {
       this.yearDone = [];
       this.yearReady = 0;
       this.yearEarned = this.totalEarned;
+      this.#expireWishes();
       resolved = true;
       this.nextArrival = Infinity;
       if (!this.over && this.deadlinesProcessed < this.finalYear) {
@@ -527,6 +531,13 @@ export class World {
         if (before < at && this.elapsed >= at) this.#emit('warning', months);
       }
     return resolved || this.cleared;
+  }
+
+  // Keep the year's totals visible, but never score a missed wish a second time.
+  #expireWishes() {
+    for (const branch of this.branches)
+      for (const wish of branch.missions) if (!wish.complete) wish.expired = true;
+    this.wishVersion++;
   }
 
   #assignYear() {
@@ -648,7 +659,7 @@ export class World {
   }
 
   acceptOne(branch, wish) {
-    if (!this.#playable(branch) || wish.accepted || !branch.missions.includes(wish) || branch.acceptedCount >= branch.wishCapacity) return false;
+    if (!this.#playable(branch) || wish.expired || wish.accepted || !branch.missions.includes(wish) || branch.acceptedCount >= branch.wishCapacity) return false;
     wish.accepted = true;
     this.wishVersion++;
     this.#complete(branch);
@@ -734,9 +745,13 @@ export class World {
   // Brings everything that is ready for this branch. Returns how many deliveries leave or wait for a courier.
   bringAll(branch) {
     let sent = 0;
+    if (!this.#playable(branch)) return 0;
     for (const source of this.branches)
-      for (const signal of this.#deliveriesTo(source, branch)) {
-        if (this.sendByHand(source, branch) !== '' && !this.deliveryQueue.includes(signal)) this.#queueDelivery(signal);
+      for (const signal of this.#openSignals(source)) {
+        // Earlier requests may have consumed the last unit of this material.
+        if (signal.requester !== branch || !this.#readyForDelivery(signal)) continue;
+        this.#queueDelivery(signal);
+        if (source.free > 0) this.sendByHand(source, branch);
         sent++;
       }
     return sent;
@@ -807,7 +822,7 @@ export class World {
 
   // Workers only gather what accepted wishes need.
   #autoGather(branch) {
-    if (!branch.missions.some(w => w.accepted && !w.complete)) return;
+    if (!branch.acceptedCount) return;
     while (branch.available(ROLES.gathering)) {
       let found = false;
       for (let n = 0; n < branch.items.length && !found; n++) {
@@ -912,7 +927,7 @@ export class World {
   #complete(branch) {
     let completed = false;
     for (const wish of branch.missions) {
-      if (!wish.accepted || wish.complete) continue;
+      if (!wish.accepted || wish.complete || wish.expired) continue;
       if (groupItems(wish.spec.required).some(([item, n]) => branch.stock(item) < n)) continue;
       let gold = this.reward(branch, wish);
       if (rules.streaks) {
@@ -1067,6 +1082,8 @@ export class World {
           ...(Number.isFinite(w.due) ? { due: w.due, ready: !!w.ready } : {}) };
       });
     }
+    if (this.yearPending || this.deadlinesProcessed === this.finalYear) this.#expireWishes();
+    if (this.nextUnlock >= this.endTime) this.nextUnlock = Infinity;
     this.coming = (save.web?.coming ?? []).map(l => {
       if (!missionById.has(l.id) || !this.branches[l.branch]) throw new Error('Unknown letter in save data.');
       return { spec: missionById.get(l.id), branch: this.branches[l.branch] };

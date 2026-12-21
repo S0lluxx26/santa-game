@@ -1,5 +1,6 @@
 // Texts of the web version: Korean, Chinese, Japanese, English, Vietnamese.
 export const lines = {
+  story_only: ['스토리 모드 전용', '仅限故事模式', 'ストーリーモード限定', 'Story mode only', 'Chỉ trong chế độ cốt truyện'],
   // Gift cards
   card_hands: ['새 친구들', '新伙伴', '新しい仲間', 'New Friends', 'Bạn mới'],
   card_hands_info: ['모든 지부에 직원 +1명', '所有分部员工 +1', '全支部のスタッフ +1人', '+1 worker in every branch', '+1 nhân viên ở mọi chi nhánh'],
