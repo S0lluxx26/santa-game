@@ -194,8 +194,10 @@ export class Screens {
     this.confettiLayer = el('.effects');
     this.selection = el('.selection', { hidden: true });
 
-    this.statusParts = ['date', 'gold', 'trust', 'done'].map(name => el(`span.stat-${name}`));
-    this.status = el('.status', {}, ...this.statusParts);
+    const pictures = { date: 'snow.svg', gold: 'coin.webp', trust: 'heart.svg', done: 'star.svg' };
+    this.statusParts = Object.keys(pictures).map(name => el('b'));
+    this.status = el('.status', {}, ...Object.keys(pictures).map((name, i) =>
+      el(`span.stat.stat-${name}`, {}, el('img', { src: `assets/ui/${pictures[name]}`, alt: '' }), this.statusParts[i])));
     // One button for the speed: each press goes 1× → 2× → 3× → 1×.
     this.speedButton = button('', 'speed', () => {
       const speed = this.speed % 3 + 1;
@@ -351,10 +353,12 @@ export class Screens {
     const { world } = this, { month, day } = world.date, two = value => String(value).padStart(2, '0');
     const [date, gold, trust, done] = this.statusParts;
     write(date, `${F('{0}년', `${world.year}/${world.finalYear}`)}  ${two(month)}/${two(day)}`);
-    write(gold, `◈ ${world.gold} G`);
-    write(trust, `♥ ${world.trust}/5`);
-    write(done, `★ ${world.totalCompleted}/${world.totalMissions}`);
-    done.title = T('소원');
+    write(gold, `${world.gold} G`);
+    write(trust, `${world.trust}/5`);
+    write(done, `${world.totalCompleted}/${world.totalMissions}`);
+    done.parentNode.title = T('소원');
+    // A soft warning when trust is low.
+    trust.parentNode.classList.toggle('low', world.trust <= 2);
     write(this.speedButton, ['▶ 1×', '▶▶ 2×', '▶▶▶ 3×'][this.speed - 1]);
     this.speedButton.classList.toggle('chosen', this.speed > 1);
     const chips = world.streak > 1 && world.streakLeft > 0 ? [['combo', S('combo', world.streak, Math.round(Math.min(chain.most, (world.streak - 1) * chain.step) * 100))]] : [];
@@ -430,7 +434,7 @@ export class Screens {
       const next = action(branch, wish), state = wish.extra && !wish.accepted ? 'bonus' : wish.accepted ? 'active' : 'waiting';
       const status = wish.extra ? `${T('추가')} ×${rules.bonusPay + world.perks.bonusPay}` + (wish.accepted ? ` · ${T('진행 중')}` : '') : T(wish.accepted ? '진행 중' : '대기');
       return el(`.card.${branch.id}${wish.extra ? '.bonus' : ''}`, { onclick: () => this.#focus(branch) },
-        el('strong', {}, el(`span.island`, {}, el(`i.dot.${branch.id}`), T(branch.name)), el(`span.state.${state}`, {}, status), el('span.pay', {}, `◈ ${world.reward(branch, wish)} G`)),
+        el('strong', {}, el(`span.island`, {}, el(`i.dot.${branch.id}`), T(branch.name)), el(`span.state.${state}`, {}, status), el('span.pay', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `${world.reward(branch, wish)} G`)),
         el('p', {}, settings.language ? T(wish.spec.id) : wish.spec.text),
         el('.needs', {}, ...groupItems(wish.spec.required).map(([item, amount]) => {
           const have = branch.stock(item), maker = world.producers.get(item);
