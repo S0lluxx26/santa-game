@@ -180,6 +180,7 @@ export class Screens {
     this.dirty = true;
   }
   #goldEffect(branch, gold, ready) {
+    if (this.world.lifetimeCompleted === 1) this.firstGold = gold;
     if (this.waiting) return;
     const node = el('.gold-effect', {}, el('span.wish-plus', {}, ready ? S('ready_done', plan.pay * 100) : '★ +1'), el('span', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `+${gold} G`));
     node.branch = branch.stage - 1;
@@ -239,7 +240,18 @@ export class Screens {
     this.coachText = el('p');
     this.coachCount = el('b');
     this.coachSkip = button('', 'gray', () => this.#endCoach());
-    this.coachCard = el('.coach', { hidden: true }, this.coachCount, this.coachText, this.coachSkip);
+    this.coachAction = button('', 'green.coach-action', () => {
+      if (this.waiting) return;
+      const first = this.world.branches[0];
+      if (this.coach === 1) this.#nextWorker();
+      else if (this.coach === 2 && this.worker) this.#order(this.coachItem);
+      else if (this.coach === 4) {
+        this.#focus(first);
+        this.select(first);
+      }
+    });
+    this.coachGift = el('img', { src: 'assets/ui/wish-gift.png', alt: '', hidden: true });
+    this.coachCard = el('.coach', { hidden: true }, this.coachGift, this.coachCount, this.coachText, this.coachAction, this.coachSkip);
     this.coachArrow = el('.coach-arrow', { hidden: true }, el('i', {}, '▼'));
     this.notice = el('.notice', { hidden: true });
     this.notice.setAttribute('role', 'status');
@@ -354,6 +366,7 @@ export class Screens {
       const age = (performance.now() - node.born) / 1000;
       if (age > 2.2) { node.remove(); continue; }
       const point = view.home(node.branch, 6 + age * .8);
+      if (this.coach === 4 && this.compact && view.height < 500) point.y = view.height * .77;
       node.style.transform = `translate(${point.x}px,${point.y}px) translate(-50%,-50%) scale(${Math.min(1, .6 + age * 2).toFixed(2)})`;
       node.style.opacity = Math.min(1, (2.2 - age) / .6);
     }
@@ -366,7 +379,7 @@ export class Screens {
   }
 
   #updateStatus() {
-    show(this.miniMap, this.taskBar.hidden);
+    show(this.miniMap, this.taskBar.hidden && !(this.compact && this.listOpen));
     this.miniMap.draw();
     const { world } = this, { month, day } = world.date, two = value => String(value).padStart(2, '0');
     const [date, gold, trust, done] = this.statusParts;
@@ -379,7 +392,11 @@ export class Screens {
     trust.parentNode.classList.toggle('low', world.trust <= 2);
     write(this.speedButton, ['▶ 1×', '▶▶ 2×', '▶▶▶ 3×'][this.speed - 1]);
     this.speedButton.classList.toggle('chosen', this.speed > 1);
-    const chips = world.streak > 1 && world.streakLeft > 0 ? [['combo', S('combo', world.streak, Math.round(Math.min(chain.most, (world.streak - 1) * chain.step) * 100))]] : [];
+    const chips = [];
+    if (world.streakLeft > 0 && this.coach < 0 && world.branches.some(b => b.acceptedCount || b.waiting)) {
+      const bonus = Math.round(Math.min(chain.most, world.streak * chain.step) * 100);
+      chips.push(['combo', '★ ×' + world.streak + ' · ' + S('combo_time', Math.ceil(world.streakLeft), bonus)]);
+    }
     for (const { kind, branch, from, to, told } of world.events) {
       if (told !== 1 && told !== 2) continue;
       const days = Math.max(1, Math.ceil(((told === 1 ? from : to) - world.elapsed) * 365 / world.yearSeconds));
@@ -462,14 +479,30 @@ export class Screens {
     const shown = wishes.slice(this.page * PAGE, this.page * PAGE + PAGE);
     // A card under the mouse must not be replaced while the player clicks, so only changed cards are redrawn.
     // The next useful step for a wish, so the whole game can be played from this list.
-    const action = (branch, wish) => (!wish.accepted ? (branch.acceptedCount >= branch.wishCapacity ? (rules.autoAccept ? 'slot_wait' : '') : !rules.autoAccept ? 'accept' : wish.extra ? 'take_bonus' : '')
-      : world.canBring(branch) ? 'bring' : branch.free > 0 && world.canAsk(branch) ? 'ask' : 'working');
-    const signature = shown.map(({ branch, wish }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish), action(branch, wish)]).join() + settings.language;
+    const action = (branch, wish) => {
+      if (!wish.accepted) {
+        if (branch.acceptedCount >= branch.wishCapacity) return rules.autoAccept ? 'slot_wait' : '';
+        if (!rules.autoAccept) return 'accept';
+        return wish.extra ? 'take_bonus' : '';
+      }
+      if (this.coach >= 0 && this.coach < 3) return 'clock_paused';
+      if (world.canBring(branch)) return 'bring';
+      if (branch.free > 0 && world.canAsk(branch)) return 'ask';
+      return 'working';
+    };
+    for (const entry of shown) {
+      entry.next = action(entry.branch, entry.wish);
+      if (entry.next === 'working') {
+        entry.item = world.gatherChoice(entry.branch, entry.wish);
+        if (entry.item) entry.next = 'gather_item';
+      }
+    }
+    const signature = shown.map(({ branch, wish, next, item }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish), next, item]).join() + settings.language;
     if (signature === this.shownWishes) return;
     this.shownWishes = signature;
     this.readyBars = [];
-    this.cards.replaceChildren(...shown.map(({ branch, wish }) => {
-      const next = action(branch, wish), state = wish.extra && !wish.accepted ? 'bonus' : wish.accepted ? 'active' : 'waiting';
+    this.cards.replaceChildren(...shown.map(({ branch, wish, next, item }) => {
+      const state = wish.extra && !wish.accepted ? 'bonus' : wish.accepted ? 'active' : 'waiting';
       const bar = rules.plan && wish.due !== undefined ? el('.ready-bar', { hidden: true }, el('i'), el('span')) : null;
       if (bar) this.readyBars.push({ branch, wish, bar, text: bar.lastChild });
       const status = wish.extra ? `${T('추가')} ×${rules.bonusPay + world.perks.bonusPay}` + (wish.accepted ? ` · ${T('진행 중')}` : '') : T(wish.accepted ? '진행 중' : '대기');
@@ -478,19 +511,29 @@ export class Screens {
         el('p', {}, settings.language ? T(wish.spec.id) : wish.spec.text),
         el('.needs', {}, ...groupItems(wish.spec.required).map(([item, amount]) => {
           const have = branch.stock(item), maker = world.producers.get(item);
-          return el(`span.need${have >= amount ? '.done' : ''}`, {}, el(`b.${maker.id}`, {}, icon(item)), el('span', {}, T(item) + (amount > 1 ? ` ×${amount}` : '')));
+          return el(`span.need${have >= amount ? '.done' : ''}`, {}, el(`b.${maker.id}`, {}, icon(item)), el('span', {}, T(item)), el('small', {}, `${Math.min(have, amount)}/${amount}`));
         })),
         bar,
-        el('.card-foot', {}, next === 'working' || next === 'slot_wait' ? el('span.working', {}, S(next)) : el('span'), !next || next === 'working' || next === 'slot_wait' ? null : el(`button.act.${next === 'bring' ? 'red' : next === 'take_bonus' ? 'gold' : 'green'}`, { onclick: event => {
-          event.stopPropagation();
-          tap();
-          this.#act(next, branch, wish);
-        } }, S(next).replace('×2', '×' + (rules.bonusPay + world.perks.bonusPay)))));
+        el('.card-foot', {}, this.#wishAction(next, branch, wish, item)));
     }));
   }
 
-  #act(action, branch, wish) {
+  #wishAction(action, branch, wish, item) {
+    if (!action) return null;
+    if (['working', 'slot_wait', 'clock_paused'].includes(action)) return el('span.working', {}, S(action));
+    const color = { bring: 'red', take_bonus: 'gold', gather_item: 'green.gather' }[action] ?? 'green';
+    const label = item ? S(action, T(item)) : S(action).replace('×2', '×' + (rules.bonusPay + this.world.perks.bonusPay));
+    return button(label, 'act.' + color, event => {
+      event.stopPropagation();
+      tap();
+      this.#act(action, branch, wish, item);
+    });
+  }
+
+  #act(action, branch, wish, item) {
     const { world } = this;
+    if (action === 'gather_item' && world.gatherChoice(branch, wish) === item &&
+        world.gatherByHand(branch, item) === '') this.#dropWorker();
     if ((action === 'accept' || action === 'take_bonus') && !world.acceptOne(branch, wish)) this.#branchError(branch, '수락 가능한 소원 수가 가득 찼어요.');
     if (action === 'ask') world.askAll(branch);
     if (action === 'bring') world.bringAll(branch);
@@ -659,6 +702,7 @@ export class Screens {
     this.close();
     this.worker = { branch, figure };
     this.listOpen = false;
+    this.dirty = true;
     this.view.chosen = figure;
     tap();
   }
@@ -702,13 +746,18 @@ export class Screens {
   // The guided first wish.
   #endCoach() {
     this.coach = -1;
+    this.dirty = true;
     store('seen.coach', true);
   }
   #drawCoach() {
     const first = this.world.branches[0], { view } = this;
     if (this.coach >= 0) {
       const done = [first.acceptedCount + first.lifetimeCompleted > 0, !!this.worker, this.ordered, first.lifetimeCompleted > 0, this.menu === 'tree'][this.coach];
-      if (done) { if (++this.coach === COACH.length) this.#endCoach(); }
+      if (done) {
+        if (this.coach === 2) this.#dropWorker();
+        if (++this.coach === COACH.length) this.#endCoach();
+        this.dirty = true;
+      }
       else if (this.coach === 2 && !this.worker) this.coach = 1;
     }
     const visible = this.coach >= 0 && !this.waiting && !this.world.over;
@@ -717,13 +766,19 @@ export class Screens {
     if (visible) {
       const skip = rules.autoAccept ? 1 : 0;
       write(this.coachCount, `${this.coach + 1 - skip} / ${COACH.length - skip}`);
-      write(this.coachText, T(COACH[this.coach]));
+      const prompt = { 1: 'first_worker', 2: 'first_item', 4: 'first_reward' }[this.coach];
+      const reward = this.coach === 4 ? `+${this.firstGold} G · ` : '';
+      write(this.coachText, reward + (prompt ? S(prompt) : T(COACH[this.coach])));
       const mark = this.labels[0].mark.getBoundingClientRect(), idle = view.idle(0);
       const item = first.items.find(name => this.world.missingForRequest(first, name) > 0) ?? first.items[0];
+      this.coachItem = item;
+      show(this.coachGift, this.coach === 4);
+      show(this.coachAction, !!prompt);
+      if (prompt) write(this.coachAction, this.coach === 1 ? S('choose_worker') : this.coach === 2 ? S('gather_item', T(item)) : S('open_tree'));
       if (this.coach === 0) point = { x: mark.x + mark.width / 2, y: mark.y };
       if (this.coach === 1 && idle) point = view.project(idle.body.position, 1.7);
       if (this.coach === 2) point = view.project(view.places[0].nodes.find(node => node.item === item).point, 2.4);
-      if (this.coach === 4) point = view.home(0, 4);
+      if (this.coach === 4 && !(this.compact && view.height < 500)) point = view.home(0, 4);
     }
     show(this.coachArrow, !!point);
     if (point) this.coachArrow.style.transform = `translate(${point.x.toFixed(1)}px,${point.y.toFixed(1)}px) translate(-50%,-100%)`;

@@ -1,5 +1,13 @@
 // Texts of the web version: Korean, Chinese, Japanese, English, Vietnamese.
 export const lines = {
+  first_worker: ['첫 소원에 필요한 재료를 모아 볼까요?', '一起为第一个愿望收集材料吧！', '最初の願いの材料を集めよう！', 'Pick a worker to start the first wish.', 'Chọn người thu thập cho điều ước đầu tiên.'],
+  choose_worker: ['직원 선택', '选择员工', 'スタッフを選ぶ', 'Pick worker', 'Chọn người'],
+  first_item: ['재료 하나를 고르면 나머지는 팀이 모아요.', '选一种材料，其他交给团队。', '一つ選ぶと、残りは仲間が集めます。', 'Choose one material. Your team gathers the rest.', 'Chọn một nguyên liệu. Cả đội sẽ lo phần còn lại.'],
+  gather_item: ['{0} 모으기', '收集{0}', '{0}を集める', 'Gather {0}', 'Thu thập {0}'],
+  first_reward: ['첫 소원 완료! 나무에서 지부를 키워 보세요.', '第一个愿望完成了！到树下升级吧。', '最初の願いが叶ったよ！ツリーで強化しよう。', 'First wish granted! Open the tree to see upgrades.', 'Đã hoàn thành điều ước đầu tiên! Mở cây để xem nâng cấp.'],
+  open_tree: ['나무 열기', '打开圣诞树', 'ツリーを開く', 'Open tree', 'Mở cây'],
+  clock_paused: ['직원을 배정할 때까지 시간이 멈춰요', '指派员工前时间暂停', '指示を出すまで時間は停止中', 'Clock paused until your first order', 'Thời gian dừng đến khi bạn giao việc'],
+  combo_time: ['{0}일 안에 완료하면 +{1}%', '{0}天内完成可多得{1}%', 'あと{0}日以内で+{1}%', 'Finish within {0}d for +{1}%', 'Xong trong {0} ngày · +{1}%'],
   story_only: ['스토리 모드 전용', '仅限故事模式', 'ストーリーモード限定', 'Story mode only', 'Chỉ trong chế độ cốt truyện'],
   // Gift cards
   card_hands: ['새 친구들', '新伙伴', '新しい仲間', 'New Friends', 'Bạn mới'],

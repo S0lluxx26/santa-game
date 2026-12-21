@@ -38,6 +38,13 @@ Then open the address it prints.
 
 Run the game logic tests with Node.js 22.12 or newer using `node --test tests/world.test.mjs`.
 
+The first wish has guided buttons for selecting a worker, gathering a material and opening the tree.
+On later wishes, use **Gather** on a card to put an idle worker on a missing local material.
+The star timer shows the bonus for completing another wish before the combo expires.
+
+The first reward uses a transparent image rendered in Blender. To regenerate it with Blender 5, run
+`blender -b -t 4 --factory-startup -P tools/render_gift.py` from this folder. Players only download the PNG.
+
 ## Put it online
 
 Copy the contents of this folder to any static host. On GitHub Pages, publish the branch that holds these files.

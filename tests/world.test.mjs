@@ -4,6 +4,24 @@ import { World, seeded } from '../js/world.js';
 
 const restore = world => World.restore(JSON.parse(JSON.stringify(world.capture())));
 
+test('wish card uses the spare worker once and respects pending trips on reload', () => {
+  const game = new World(1, seeded(17));
+  const branch = game.branches[0], wish = branch.missions[0];
+  assert.equal(game.gatherChoice(branch, wish), null);
+  game.advance(.1);
+  assert.equal(branch.free, 1);
+  const item = game.gatherChoice(branch, wish);
+  assert.ok(item);
+  assert.equal(game.gatherByHand(branch, item), '');
+  assert.equal(game.gatherChoice(branch, wish), null);
+  const resumed = restore(game);
+  const island = resumed.branches[0];
+  assert.equal(resumed.gatherChoice(island, island.missions[0]), null);
+  resumed.advance(10);
+  assert.equal(resumed.lifetimeCompleted, 1);
+  assert.equal(island.stock(item), 0);
+});
+
 for (const mode of ['story', 'short', 'daily']) {
   test(mode + ' unlocks playable islands and survives each New Year reload', () => {
     let w = new World(1, seeded(123), mode);

@@ -707,6 +707,14 @@ export class World {
   // Direct orders -----------------------------------------------------------
   // They return '' when a worker starts, or the reason why not.
 
+  // Offer a spare worker only for materials still missing after pending trips.
+  gatherChoice(branch, wish) {
+    if (!this.#playable(branch) || !branch.missions.includes(wish) || !wish.accepted ||
+        wish.complete || wish.expired || branch.free <= 0) return null;
+    return wish.spec.required.find(item => branch.makes(item) &&
+      this.missingForRequest(branch, item) > 0 && this.#hasSpace(branch, item)) ?? null;
+  }
+
   gatherByHand(branch, item) {
     if (!this.#playable(branch) || !branch.makes(item)) return 'nothing';
     if (branch.free <= 0) return 'busy';
