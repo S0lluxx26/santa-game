@@ -848,7 +848,9 @@ export class Screens {
       playMusic('game');
       this.ordered = false;
       if (!load('seen.coach')) this.coach = 0;
-      if (mode === 'story') this.#showTutorial([S('start_1'), S('start_2', next.finalYear), START_TUTORIAL[1]], S('name'));
+      const pictures = load('seen.howto') ? null : () => this.#guide();
+      if (mode === 'story') this.#showTutorial([S('start_1'), S('start_2', next.finalYear)], S('name'), null, pictures);
+      else if (pictures) pictures();
       else this.#showTutorial(START_TUTORIAL, '게임 안내');
     };
     if (!hasSave()) return start();
@@ -898,13 +900,14 @@ export class Screens {
     this.dirty = true;
   }
 
-  #showTutorial(lines, heading, key) {
+  #showTutorial(lines, heading, key, then) {
     let step = 0;
     const title = el('h2'), text = el('p');
     const finish = () => {
       if (key) store(key, true);
       this.tutorial.remove();
       this.tutorial = null;
+      then?.();
     };
     const draw = () => {
       title.textContent = T(heading) + (lines.length > 1 ? `  ${step + 1} / ${lines.length}` : '');
@@ -985,16 +988,43 @@ export class Screens {
     return { record, best: best[key], fresh };
   }
 
+  // How to play, in pictures: the goal, then four steps. The full rules are one press away.
   #guide() {
     if (this.guide || this.options || this.resultShown) return;
-    this.guide = this.#window('dim', el('.sheet.guide', {}, el('h1', {}, T('게임 방법')),
-      ...[...GUIDE.slice(0, 5).map(text => T(text)), S('guide_list'), ...GUIDE.slice(5).map(text => F(text, this.world.finalYear)), S('guide_cards')]
+    const years = this.world.finalYear, item = key => iconAt(ITEM_KEYS.indexOf(key));
+    const picture = (...parts) => el('.pic', {}, ...parts);
+    const image = file => el('img', { src: 'assets/' + file, alt: '' });
+    const steps = [
+      picture(el('span.pic-mark', {}, '!')),
+      picture(image('people/santa2.webp'), el('span.pic-arrow', {}, '→'), el('span.pic-item', {}, item('pinecone'))),
+      picture(image('people/sleigh.webp'), el('span.pic-send', {}, image('ui/send.webp'))),
+      picture(image('ui/coin.webp'), el('span.pic-star', {}, '★'))
+    ].map((art, i) => el('.how-step', {}, el('b.how-number', {}, String(i + 1)), art, el('h2', {}, S(`step${i + 1}_t`)), el('p', {}, S(`step${i + 1}`))));
+    const fake = name => el('span.fake-button', {}, S(name));
+    const rules = el('.rules', { hidden: true },
+      ...[...GUIDE.slice(0, 5).map(text => T(text)), S('guide_list'), ...GUIDE.slice(5).map(text => F(text, years)), S('guide_cards')]
         .map((text, i) => el('.step', {}, el('b', {}, String(i + 1)), el('p', {}, text))),
-      el('p.keys', {}, T(GUIDE_KEYS), el('br'), S('keys')), button(T('닫기'), 'green', () => this.#closeGuide())));
+      el('p.keys', {}, T(GUIDE_KEYS), el('br'), S('keys')));
+    const more = button(S('more_rules'), 'gray', () => { rules.hidden = !rules.hidden; more.hidden = true; });
+    this.guide = this.#window('dim', el('.sheet.guide', {}, el('h1', {}, T('게임 방법')),
+      el('p.you-are', {}, S('you_are')),
+      el('.goal', {}, el('b', {}, S('goal')), el('p', {}, S('goal_text', years)),
+        el('.chips-row', {}, el('span.goal-chip.heart', {}, S('chip_trust')), el('span.goal-chip', {}, S('chip_day')), el('span.goal-chip.star', {}, '★ ' + S('chip_years', years)))),
+      el('h2.see-title', {}, S('see')),
+      el('.see', {}, ...[[image('people/guide.webp'), 'see_nari'], [image('people/santa2.webp'), 'see_worker'], [el('span.pic-tree', {}, '🎄'), 'see_tree'],
+        [el('span.pic-item', {}, item('herbs')), 'see_item'], [el('span.pic-route', {}, el('i'), el('i'), el('i'), el('i')), 'see_route']]
+        .map(([art, text]) => el('.see-one', {}, el('.see-pic', {}, art), el('span', {}, S(text))))),
+      el('h2.see-title', {}, T('게임 방법')),
+      el('.how', {}, ...steps),
+      el('.easy', {}, el('p', {}, S('easy_way')), el('.row', {}, fake('accept'), el('span', {}, '→'), fake('ask'), el('span', {}, '→'), fake('bring'))),
+      el('.controls', {}, el('span', {}, '🖱 ' + S('how_pc')), el('span', {}, '📱 ' + S('how_phone'))),
+      rules,
+      el('.row.guide-buttons', {}, more, button(S('got_it'), 'green', () => this.#closeGuide()))));
   }
   #closeGuide() {
     this.guide.remove();
     this.guide = null;
+    store('seen.howto', true);
   }
 
   #settings() {
