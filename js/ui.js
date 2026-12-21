@@ -80,6 +80,8 @@ export class Screens {
     this.view.setCalm(settings.calm);
     this.#listen();
     this.#resize();
+    // Things below the top bar follow its real height, which changes with the language and the window.
+    new ResizeObserver(() => document.documentElement.style.setProperty('--hud-top', this.header.getBoundingClientRect().bottom + 'px')).observe(this.header);
   }
 
   // Shows the title screen in front of a new world.
@@ -98,7 +100,8 @@ export class Screens {
     this.page = 0;
     this.speed = 1;
     this.savedMonth = -1;
-    this.message = T('나무 옆 ! 로 의뢰 수락   ·   직원 배치에서 채취 인원을 늘리면 자동으로 일해요.');
+    // With auto accept there is no ! to press, so the old first hint would be wrong.
+    this.message = rules.autoAccept ? '' : T('나무 옆 ! 로 의뢰 수락   ·   직원 배치에서 채취 인원을 늘리면 자동으로 일해요.');
     this.resultShown = false;
     this.drag = null;
     this.report = this.picker = this.recordsShown = null;
@@ -191,17 +194,21 @@ export class Screens {
     this.confettiLayer = el('.effects');
     this.selection = el('.selection', { hidden: true });
 
-    this.status = el('.status');
-    this.speedButtons = [1, 2, 3].map(speed => button(speed + 'x', 'speed', () => {
+    this.statusParts = ['date', 'gold', 'trust', 'done'].map(name => el(`span.stat-${name}`));
+    this.status = el('.status', {}, ...this.statusParts);
+    // One button for the speed: each press goes 1× → 2× → 3× → 1×.
+    this.speedButton = button('', 'speed', () => {
+      const speed = this.speed % 3 + 1;
       this.speed = speed;
       this.#notify(F('진행 속도 {0}배', speed));
-    }));
-    this.settingsButton = button('', 'dark', () => this.#settings());
+    });
+    this.settingsButton = button('⚙\uFE0E', 'dark.icon-button', () => this.#settings());
     this.pauseButton = button('', 'dark.pause', () => this.#pause());
     this.pauseButton.append(el('i'), el('i'));
     this.listButton = button('', 'red.list-button', () => { this.listOpen = !this.listOpen; this.dirty = true; });
-    this.header = el('header', {}, this.status, el('.tools', {}, this.listButton,
-      button('?', 'green.help', () => this.#guide()), this.settingsButton, ...this.speedButtons, this.pauseButton));
+    this.helpButton = button('?', 'green.help.icon-button', () => this.#guide());
+    this.header = el('header', {}, this.status, el('.tools', {}, this.listButton, this.speedButton, this.pauseButton,
+      el('i.tool-gap'), this.helpButton, this.settingsButton));
 
     this.chips = el('.chips');
     this.idleButton = button('', 'green.idle', () => this.#nextWorker());
@@ -287,7 +294,7 @@ export class Screens {
       }
       show(label.name, seen);
       show(label.title, seen);
-      show(label.mark, seen && branch.waiting > 0);
+      show(label.mark, seen && branch.waiting > 0 && (!rules.autoAccept || !!branch.offered?.extra));
       show(label.send, seen && ready);
       show(label.target, contact && branch.unlocked && branch !== selected);
       show(label.radio, contact && branch === selected);
@@ -342,8 +349,14 @@ export class Screens {
 
   #updateStatus() {
     const { world } = this, { month, day } = world.date, two = value => String(value).padStart(2, '0');
-    write(this.status, `${F('{0}년', `${world.year}/${world.finalYear}`)} ${two(month)}/${two(day)}      ◈  ${world.gold} G      ♥  ${world.trust}/5      ${T('소원')}  ${world.totalCompleted}/${world.totalMissions}`);
-    this.speedButtons.forEach((node, i) => node.classList.toggle('chosen', i + 1 === this.speed));
+    const [date, gold, trust, done] = this.statusParts;
+    write(date, `${F('{0}년', `${world.year}/${world.finalYear}`)}  ${two(month)}/${two(day)}`);
+    write(gold, `◈ ${world.gold} G`);
+    write(trust, `♥ ${world.trust}/5`);
+    write(done, `★ ${world.totalCompleted}/${world.totalMissions}`);
+    done.title = T('소원');
+    write(this.speedButton, ['▶ 1×', '▶▶ 2×', '▶▶▶ 3×'][this.speed - 1]);
+    this.speedButton.classList.toggle('chosen', this.speed > 1);
     const chips = world.streak > 1 && world.streakLeft > 0 ? [['combo', S('combo', world.streak, Math.round(Math.min(chain.most, (world.streak - 1) * chain.step) * 100))]] : [];
     for (const { kind, branch, from, to, told } of world.events) {
       if (told !== 1 && told !== 2) continue;
@@ -369,7 +382,8 @@ export class Screens {
     this.view.contacting = contact ? this.selected : null;
     this.root.classList.toggle('contacting', contact);
     this.root.classList.toggle('list-open', this.listOpen);
-    write(this.settingsButton, T('설정'));
+    this.settingsButton.ariaLabel = this.settingsButton.title = T('설정');
+    this.helpButton.ariaLabel = this.helpButton.title = T('게임 방법');
     write(this.wishHint, S('hint'));
     write(this.contactHint, T('나무를 클릭하거나 드래그해 교신할 지부를 선택하세요'));
     write(this.contactCancel, T('취소'));
@@ -407,32 +421,32 @@ export class Screens {
     const shown = wishes.slice(this.page * PAGE, this.page * PAGE + PAGE);
     // A card under the mouse must not be replaced while the player clicks, so only changed cards are redrawn.
     // The next useful step for a wish, so the whole game can be played from this list.
-    const action = (branch, wish) => (!wish.accepted ? (branch.acceptedCount < branch.wishCapacity ? 'accept' : '')
+    const action = (branch, wish) => (!wish.accepted ? (branch.acceptedCount >= branch.wishCapacity ? (rules.autoAccept ? 'slot_wait' : '') : !rules.autoAccept ? 'accept' : wish.extra ? 'take_bonus' : '')
       : world.canBring(branch) ? 'bring' : branch.free > 0 && world.canAsk(branch) ? 'ask' : 'working');
     const signature = shown.map(({ branch, wish }) => [branch.id, wish.spec.id, wish.accepted, branch.stockVersion, world.reward(branch, wish), action(branch, wish)]).join() + settings.language;
     if (signature === this.shownWishes) return;
     this.shownWishes = signature;
     this.cards.replaceChildren(...shown.map(({ branch, wish }) => {
-      const status = (wish.extra ? `${T('추가')} ×${rules.bonusPay + world.perks.bonusPay} · ` : '') + T(wish.accepted ? '진행 중' : '대기');
-      const next = action(branch, wish);
+      const next = action(branch, wish), state = wish.extra && !wish.accepted ? 'bonus' : wish.accepted ? 'active' : 'waiting';
+      const status = wish.extra ? `${T('추가')} ×${rules.bonusPay + world.perks.bonusPay}` + (wish.accepted ? ` · ${T('진행 중')}` : '') : T(wish.accepted ? '진행 중' : '대기');
       return el(`.card.${branch.id}${wish.extra ? '.bonus' : ''}`, { onclick: () => this.#focus(branch) },
-        el('strong', {}, el('span', {}, T(branch.name)), el('span', {}, status), el('span', {}, `${world.reward(branch, wish)} G`)),
+        el('strong', {}, el(`span.island`, {}, el(`i.dot.${branch.id}`), T(branch.name)), el(`span.state.${state}`, {}, status), el('span.pay', {}, `◈ ${world.reward(branch, wish)} G`)),
         el('p', {}, settings.language ? T(wish.spec.id) : wish.spec.text),
         el('.needs', {}, ...groupItems(wish.spec.required).map(([item, amount]) => {
           const have = branch.stock(item), maker = world.producers.get(item);
           return el(`span.need${have >= amount ? '.done' : ''}`, {}, el(`b.${maker.id}`, {}, icon(item)), el('span', {}, T(item) + (amount > 1 ? ` ×${amount}` : '')));
         })),
-        next === 'working' ? el('.working', {}, S(next)) : next ? el(`button.act.${next === 'bring' ? 'red' : 'green'}`, { onclick: event => {
+        el('.card-foot', {}, next === 'working' || next === 'slot_wait' ? el('span.working', {}, S(next)) : el('span'), !next || next === 'working' || next === 'slot_wait' ? null : el(`button.act.${next === 'bring' ? 'red' : next === 'take_bonus' ? 'gold' : 'green'}`, { onclick: event => {
           event.stopPropagation();
           tap();
           this.#act(next, branch, wish);
-        } }, S(next)) : null);
+        } }, S(next))));
     }));
   }
 
   #act(action, branch, wish) {
     const { world } = this;
-    if (action === 'accept' && !world.acceptOne(branch, wish)) this.#branchError(branch, '수락 가능한 소원 수가 가득 찼어요.');
+    if ((action === 'accept' || action === 'take_bonus') && !world.acceptOne(branch, wish)) this.#branchError(branch, '수락 가능한 소원 수가 가득 찼어요.');
     if (action === 'ask') world.askAll(branch);
     if (action === 'bring') world.bringAll(branch);
     this.dirty = true;
@@ -577,7 +591,8 @@ export class Screens {
     show(this.coachCard, visible);
     let point = null;
     if (visible) {
-      write(this.coachCount, `${this.coach + 1} / ${COACH.length}`);
+      const skip = rules.autoAccept ? 1 : 0;
+      write(this.coachCount, `${this.coach + 1 - skip} / ${COACH.length - skip}`);
       write(this.coachText, T(COACH[this.coach]));
       const mark = this.labels[0].mark.getBoundingClientRect(), idle = view.idle(0);
       const item = first.items.find(name => this.world.missingForRequest(first, name) > 0) ?? first.items[0];
@@ -769,6 +784,8 @@ export class Screens {
 
   frame(step) {
     const { world } = this;
+    // Also while the first wish is explained and the world waits.
+    if (!this.waiting && world.autoAccept()) this.dirty = true;
     if (!this.waiting) {
       if (world.inVacation) world.advanceVacation(step);
       // The world waits while a new player learns the first three steps.
@@ -790,6 +807,7 @@ export class Screens {
     if (stock !== this.shownStock) { this.shownStock = stock; this.#wishList(); }
     if (this.dirty) this.#refresh();
     if (!this.notice.hidden && performance.now() > this.noticeUntil) show(this.notice, false);
+    if (!this.notice.hidden) this.#placeNotice();
     festivalBells(!this.waiting && !world.over && world.branches.some(branch => branch.unlocked && world.eventAt(branch, 'festival')));
     if (this.titleScreen || this.resultShown) return;
     this.#updateStatus();
@@ -797,6 +815,26 @@ export class Screens {
     this.#drawTasks();
     this.#drawCoach();
     this.view.render(this.waiting ? 0 : step);
+  }
+
+  // A message sits above the controls at the bottom of the screen, never on top of them.
+  #placeNotice() {
+    // With the list open on a phone, the message moves to the top, below the top bar and the weather chips.
+    if (this.compact && this.listOpen) {
+      const top = Math.max(this.header.getBoundingClientRect().bottom, ...[...this.chips.children].map(chip => chip.getBoundingClientRect().bottom)) + 8 + 'px';
+      if (this.notice.style.top !== top) Object.assign(this.notice.style, { top, bottom: 'auto' });
+      return;
+    }
+    if (this.notice.style.top) this.notice.style.top = '';
+    const notice = this.notice.getBoundingClientRect();
+    let bottom = 0;
+    for (const node of [this.taskBar, this.contactBar, this.idleButton, this.vacation]) {
+      if (node.hidden) continue;
+      const box = node.getBoundingClientRect();
+      if (box.bottom > innerHeight / 2 && box.left < notice.right && box.right > notice.left) bottom = Math.max(bottom, innerHeight - box.top);
+    }
+    const value = bottom ? bottom + 8 + 'px' : '';
+    if (this.notice.style.bottom !== value) this.notice.style.bottom = value;
   }
 
   #moveWithKeys(step) {
@@ -847,7 +885,7 @@ export class Screens {
       this.#setWorld(next);
       playMusic('game');
       this.ordered = false;
-      if (!load('seen.coach')) this.coach = 0;
+      if (!load('seen.coach')) this.coach = rules.autoAccept ? 1 : 0;
       const pictures = load('seen.howto') ? null : () => this.#guide();
       if (mode === 'story') this.#showTutorial([S('start_1'), S('start_2', next.finalYear)], S('name'), null, pictures);
       else if (pictures) pictures();
@@ -995,17 +1033,17 @@ export class Screens {
     const picture = (...parts) => el('.pic', {}, ...parts);
     const image = file => el('img', { src: 'assets/' + file, alt: '' });
     const steps = [
-      picture(el('span.pic-mark', {}, '!')),
+      rules.autoAccept ? picture(image('ui/HeartBow.svg'), el('span.pic-mark.bonus', {}, '×2')) : picture(el('span.pic-mark', {}, '!')),
       picture(image('people/santa2.webp'), el('span.pic-arrow', {}, '→'), el('span.pic-item', {}, item('pinecone'))),
       picture(image('people/sleigh.webp'), el('span.pic-send', {}, image('ui/send.webp'))),
       picture(image('ui/coin.webp'), el('span.pic-star', {}, '★'))
-    ].map((art, i) => el('.how-step', {}, el('b.how-number', {}, String(i + 1)), art, el('h2', {}, S(`step${i + 1}_t`)), el('p', {}, S(`step${i + 1}`))));
+    ].map((art, i) => el('.how-step', {}, el('b.how-number', {}, String(i + 1)), art, el('h2', {}, S(`step${i + 1}_t`)), el('p', {}, S(i === 0 && rules.autoAccept ? 'step1_auto' : `step${i + 1}`))));
     const fake = name => el('span.fake-button', {}, S(name));
-    const rules = el('.rules', { hidden: true },
-      ...[...GUIDE.slice(0, 5).map(text => T(text)), S('guide_list'), ...GUIDE.slice(5).map(text => F(text, years)), S('guide_cards')]
+    const details = el('.rules', { hidden: true },
+      ...[...GUIDE.slice(rules.autoAccept ? 1 : 0, 5).map(text => T(text)), S(rules.autoAccept ? 'guide_list2' : 'guide_list'), ...GUIDE.slice(5).map(text => F(text, years)), S('guide_cards')]
         .map((text, i) => el('.step', {}, el('b', {}, String(i + 1)), el('p', {}, text))),
       el('p.keys', {}, T(GUIDE_KEYS), el('br'), S('keys')));
-    const more = button(S('more_rules'), 'gray', () => { rules.hidden = !rules.hidden; more.hidden = true; });
+    const more = button(S('more_rules'), 'gray', () => { details.hidden = !details.hidden; more.hidden = true; });
     this.guide = this.#window('dim', el('.sheet.guide', {}, el('h1', {}, T('게임 방법')),
       el('p.you-are', {}, S('you_are')),
       el('.goal', {}, el('b', {}, S('goal')), el('p', {}, S('goal_text', years)),
@@ -1016,9 +1054,9 @@ export class Screens {
         .map(([art, text]) => el('.see-one', {}, el('.see-pic', {}, art), el('span', {}, S(text))))),
       el('h2.see-title', {}, T('게임 방법')),
       el('.how', {}, ...steps),
-      el('.easy', {}, el('p', {}, S('easy_way')), el('.row', {}, fake('accept'), el('span', {}, '→'), fake('ask'), el('span', {}, '→'), fake('bring'))),
+      el('.easy', {}, el('p', {}, S('easy_way')), el('.row', {}, ...(rules.autoAccept ? [] : [fake('accept'), el('span', {}, '→')]), fake('ask'), el('span', {}, '→'), fake('bring'))),
       el('.controls', {}, el('span', {}, '🖱 ' + S('how_pc')), el('span', {}, '📱 ' + S('how_phone'))),
-      rules,
+      details,
       el('.row.guide-buttons', {}, more, button(S('got_it'), 'green', () => this.#closeGuide()))));
   }
   #closeGuide() {

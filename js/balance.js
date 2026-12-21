@@ -12,6 +12,9 @@ export const rules = {
   bonusPay: 2,               // bonus wishes pay this many times the normal gold
   bonusByChoice: true,       // normal wishes are accepted first, bonus wishes one at a time
   autoAssign: true,          // a new worker gets a job at once
+  // A missed normal wish costs trust whether it was accepted or not, so accepting it is no real choice.
+  // Normal wishes are taken as soon as there is room; only bonus wishes (×2) wait for the player.
+  autoAccept: true,
   cards: true,               // choose one of three gift cards every New Year
   events: true,              // storms, festivals and northern lights
   streaks: true              // wishes finished close together pay more
@@ -25,7 +28,8 @@ export const modes = {
 };
 
 // How many wishes arrive on Easy, Normal and Hard, compared with the lists above.
-export const wishRate = [.65, 1, 1.2];
+// Hard was 1.2. Auto accept saves the player time, so Hard needs a few more wishes to stay hard.
+export const wishRate = [.65, 1, 1.3];
 
 // perks: multiply (speeds, gold, prices) or add (workers, wishes).
 export const cards = {

@@ -351,6 +351,7 @@ export class World {
   // Returns true when a Christmas deadline passed or the game was won.
   advance(seconds) {
     if (this.over || this.inVacation || this.cardOffer || !(seconds > 0)) return false;
+    this.autoAccept();
     const before = this.elapsed, year = this.yearSeconds;
     const target = Math.min(this.nextVacation, this.endTime, this.elapsed + seconds);
     let resolved = false;
@@ -510,6 +511,20 @@ export class World {
       this.#complete(branch);
     } while (!alone && branch.offered && !(rules.bonusByChoice && branch.offered.extra) && branch.acceptedCount < branch.wishCapacity);
     return true;
+  }
+
+  // Takes every normal wish that fits. Bonus wishes stay a choice. Returns how many were taken.
+  autoAccept() {
+    let taken = 0;
+    if (!rules.autoAccept) return taken;
+    for (const branch of this.branches)
+      while (this.#playable(branch) && branch.offered && !branch.offered.extra && branch.acceptedCount < branch.wishCapacity) {
+        branch.offered.accepted = true;
+        taken++;
+        this.wishVersion++;
+        this.#complete(branch);
+      }
+    return taken;
   }
 
   acceptOne(branch, wish) {
