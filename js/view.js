@@ -30,7 +30,8 @@ const ISLANDS = {
   desert: { visible: [3811 / 4224, 1], pivot: [.57, .46], wide: true },
   coast: { visible: [3196 / 4224, 1], pivot: [.663, .746], wide: true }
 };
-const CELEBRATION = 1.1, MARKS = 5;
+const CELEBRATION = 1.1, MARKS = 5, LIGHTS = 30;
+const BULBS = [0xffcd50, 0xf05c6e, 0xfff4d6, 0x8fd0ff, 0x7fe0a8].map(hex => new THREE.Color(hex));
 const ROUTE_STEP = 1.15, MOST_DOTS = 1500;
 const CLOUD = color(.93, .97, 1), CARGO = color(1, .86, .42), MESSAGE = color(.72, .95, 1), AURORA = color(.45, 1, .72);
 
@@ -78,9 +79,13 @@ export class View {
     this.sent = null;        // the worker who gets the next direct order
     this.flakes = this.#dots(12, .85);
     this.seeds = Array.from({ length: 90 }, () => [Math.random(), Math.random(), Math.random()]);
-    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.calm = this.reduced;
     this.ready = this.#trees();
   }
+
+  // Calm mode, or a device that asks for less motion: fewer moving things.
+  setCalm(on) { this.calm = this.reduced || on; }
 
   texture(file) {
     if (!this.textures.has(file)) {
@@ -235,7 +240,43 @@ export class View {
       place.treeMesh = new THREE.Mesh(models[place.spec.tree], new THREE.MeshLambertMaterial({ vertexColors: true }));
       place.treeMesh.position.y = .12;
       place.tree.add(place.treeMesh);
+      place.lights = this.#lights(place);
     }
+  }
+
+  // Each finished wish of a branch adds one light to its tree. Lights are never taken away.
+  #lights(place) {
+    const box = place.treeMesh.geometry.boundingBox ?? (place.treeMesh.geometry.computeBoundingBox(), place.treeMesh.geometry.boundingBox);
+    const size = box.getSize(new THREE.Vector3()), middle = box.getCenter(new THREE.Vector3());
+    const radius = Math.max(size.x, size.z) * .46, toward = new THREE.Vector3(BACK.x, 0, BACK.z).normalize();
+    return Array.from({ length: LIGHTS }, (_, i) => {
+      // From the bottom up, spread over the side that faces the camera.
+      const t = .14 + .68 * ((i * .618034) % 1), side = (((i * .754878 + .5) % 1) - .5) * 1.8;
+      const across = radius * (1 - t) + .05;
+      const light = this.#picture(this.glow, 3, place.tree);
+      light.quaternion.copy(FACING);
+      light.position.set(middle.x, .12 + box.min.y + size.y * t, middle.z)
+        .addScaledVector(RIGHT, side * across).addScaledVector(toward, Math.sqrt(1 - side * side / 4) * across);
+      light.material.color.copy(BULBS[i % BULBS.length]);
+      // The lights sit on the front of the tree, so they may always be drawn on top of it.
+      light.material.depthTest = false;
+      light.visible = false;
+      light.userData.grow = 0;
+      return light;
+    });
+  }
+  #animateLights(branch, place, step) {
+    if (!place.lights) return;
+    const lit = branch.unlocked ? Math.min(LIGHTS, branch.lifetimeCompleted) : 0;
+    place.lights.forEach((light, i) => {
+      light.visible = i < lit && !this.contacting;
+      if (!light.visible) return;
+      // A new light grows in softly; then all lights glow gently.
+      light.userData.grow = Math.min(1, light.userData.grow + 1 / 40);   // also while the game waits
+      const glow = this.calm ? 1 : .82 + .18 * Math.sin(this.time * 1.1 + i * 2.3);
+      light.scale.setScalar(.44 * light.userData.grow * (this.calm ? 1 : .94 + .06 * glow));
+      light.material.opacity = glow;
+    });
   }
 
   // Routes between branches ------------------------------------------------
@@ -306,7 +347,7 @@ export class View {
       const branch = world.branches[i], storm = world.eventAt(branch, 'storm'), festival = world.eventAt(branch, 'festival');
       if (!storm && !festival && !world.eventAt(branch, 'aurora')) continue;
       this.seeds.forEach(([a, b, c], n) => {
-        if (!storm && n > 44) return;
+        if ((!storm || this.calm) && n > 44) return;
         const t = (time * (storm ? .55 : .16) + c) % 1, height = storm ? (1 - t) * 6 : t * 5;
         spot.copy(place.home).addScaledVector(RIGHT, (a - .5) * 14 + (storm ? (.5 - t) * 6 : Math.sin(time + n) * .3)).addScaledVector(NORTH, (b - .5) * 10).addScaledVector(BACK, 8);
         spot.y += height;
@@ -453,6 +494,7 @@ export class View {
       place.crew = [];
       place.flyers = [];
       place.party = CELEBRATION;
+      for (const light of place.lights ?? []) light.userData.grow = 0;
     }
   }
   celebrate(branch) {
@@ -634,6 +676,7 @@ export class View {
     this.#animateWeather();
     this.places.forEach((place, i) => {
       this.#animateParty(place, step);
+      this.#animateLights(this.world.branches[i], place, step);
       this.#animateCrew(this.world.branches[i], place, step);
     });
     this.ring.visible = !!this.chosen?.body.visible && !this.contacting;

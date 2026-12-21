@@ -21,6 +21,7 @@ export const hasSave = () => { try { return localStorage.getItem(PREFIX + 'save'
 
 // Texts that only the web version needs: Chinese, Japanese, English, Vietnamese.
 const WEB_TEXTS = {
+  '차분한 모드': ['平静模式', 'おだやかモード', 'Calm mode', 'Chế độ êm dịu'],
   '새 추가 의뢰가 도착했어요. 보상이 {0}배예요!': [
     '收到额外心愿，报酬{0}倍！', '追加の依頼が届きました。報酬は{0}倍！', 'New bonus wish! It pays ×{0}.', 'Có điều ước thêm mới! Thưởng gấp {0}.'],
   '완벽한 크리스마스! 신뢰도 +{0}.': [
@@ -148,7 +149,9 @@ export const settings = {
   language: between(saved.language, LANGUAGES.length - 1, systemLanguage()),
   master: between(saved.master, 100, 100),
   effects: between(saved.effects, 100, 80),
-  mute: saved.mute === true
+  mute: saved.mute === true,
+  // Calm mode: no confetti, fewer moving things and quieter effects.
+  calm: typeof saved.calm === 'boolean' ? saved.calm : matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 export const keepSettings = () => store('settings', settings);
 
@@ -202,21 +205,95 @@ export function pauseMusic(paused) {
   if (paused) music.pause();
   else music.play().catch(() => {});
 }
-export function beep(frequency, seconds) {
-  if (!context || !beepVolume) return;
+// All sounds are made here, so there are no sound files. They are soft on purpose:
+// good moments get a happy sound, and nothing ever sounds like an alarm.
+function ready() {
+  if (!context || !beepVolume) return null;
   if (context.state === 'suspended') context.resume();
-  const tone = context.createOscillator(), gain = context.createGain(), now = context.currentTime;
-  tone.frequency.value = frequency;
-  gain.gain.setValueAtTime(.18 * beepVolume, now);
-  gain.gain.exponentialRampToValueAtTime(.0001, now + seconds);
-  tone.connect(gain).connect(context.destination);
-  tone.start(now);
-  tone.stop(now + seconds);
+  if (!context.out) {
+    // A gentle filter takes the sharp edge off every sound.
+    const soft = context.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 4200;
+    soft.connect(context.destination);
+    context.out = soft;
+  }
+  return context;
 }
-export const tap = () => beep(740, .065);
-export const bell = () => beep(988, .23);
-// Short melodies: each note is [tone, start in seconds].
-const melody = (notes, length) => notes.forEach(([tone, at]) => setTimeout(() => beep(tone, length), at * 1000));
-export const cheer = combo => melody([[523, 0], [659, .08], [784, .16]].map(([tone, at]) => [tone * 2 ** (Math.min(12, combo - 1) / 12), at]), .3);
-export const fanfare = () => melody([[523, 0], [659, .14], [784, .28], [1047, .42], [784, .6], [1047, .74]], .45);
-export const gust = () => melody([[220, 0], [185, .16], [147, .32]], .5);
+const quiet = () => beepVolume * (settings.calm ? .6 : 1);
+
+// A bell: a soft start, a slow fade and a quiet higher ring.
+export function chime(frequency, seconds = .6, loud = 1, at = 0) {
+  const audio = ready();
+  if (!audio) return;
+  const start = audio.currentTime + at;
+  for (const [ratio, part] of [[1, 1], [2, .28], [3.01, .08]]) {
+    const tone = audio.createOscillator(), gain = audio.createGain();
+    tone.type = 'sine';
+    tone.frequency.value = frequency * ratio;
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(.11 * loud * part * quiet(), start + .012);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + seconds / ratio);
+    tone.connect(gain).connect(audio.out);
+    tone.start(start);
+    tone.stop(start + seconds);
+  }
+}
+// Soft noise, used for wind and sleigh bells.
+function noise(seconds, filter, frequency, loud, at = 0, rise = .01) {
+  const audio = ready();
+  if (!audio) return;
+  const start = audio.currentTime + at, length = Math.ceil(audio.sampleRate * seconds);
+  audio.noise ??= (() => {
+    const buffer = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate), samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    return buffer;
+  })();
+  const source = audio.createBufferSource(), shape = audio.createBiquadFilter(), gain = audio.createGain();
+  source.buffer = audio.noise;
+  shape.type = filter;
+  shape.frequency.value = frequency;
+  shape.Q.value = filter === 'bandpass' ? 8 : .7;
+  gain.gain.setValueAtTime(.0001, start);
+  gain.gain.linearRampToValueAtTime(loud * quiet(), start + rise);
+  gain.gain.exponentialRampToValueAtTime(.0001, start + seconds);
+  source.connect(shape).connect(gain).connect(audio.out);
+  source.start(start, Math.random(), Math.min(seconds, length / audio.sampleRate));
+}
+const NOTE = n => 523.25 * 2 ** (n / 12);       // 0 is C5
+const tune = (notes, length, loud = 1) => notes.forEach(([n, at]) => chime(NOTE(n), length, loud, at));
+
+export const tap = () => chime(NOTE(7), .09, .35);
+export const bell = () => tune([[4, 0], [9, .09]], .45, .55);
+// A gift is delivered: a little pop and a bright bell.
+export function pop() {
+  const audio = ready();
+  if (!audio) return;
+  const tone = audio.createOscillator(), gain = audio.createGain(), now = audio.currentTime;
+  tone.frequency.setValueAtTime(380, now);
+  tone.frequency.exponentialRampToValueAtTime(900, now + .07);
+  gain.gain.setValueAtTime(.0001, now);
+  gain.gain.linearRampToValueAtTime(.12 * quiet(), now + .008);
+  gain.gain.exponentialRampToValueAtTime(.0001, now + .1);
+  tone.connect(gain).connect(audio.out);
+  tone.start(now);
+  tone.stop(now + .12);
+  tune([[12, .06], [16, .14], [19, .22]], .7, .8);
+}
+// A combo rises a little with each wish, but never gets loud or high.
+export const cheer = combo => tune([[0, 0], [4, .09], [7, .18], [12, .27]].map(([n, at]) => [n + Math.min(5, combo - 1), at + .3]), .6, .6);
+export const fanfare = () => tune([[0, 0], [4, .16], [7, .32], [12, .48], [11, .72], [12, .84], [16, 1.02]], 1.1, .9);
+// Losing is met with a warm, quiet tune that still ends on a happy note.
+export const comfort = () => tune([[7, 0], [5, .35], [4, .7], [0, 1.1], [4, 1.5], [7, 1.85]], 1.4, .55);
+// A storm is quiet wind, not a warning.
+export const wind = () => { noise(2.4, 'lowpass', 520, .05, 0, .9); noise(1.8, 'lowpass', 380, .035, .9, .6); };
+export function jingle(at = 0) {
+  for (const [time, loud] of [[0, 1], [.13, .7], [.26, .85], [.52, .6]])
+    noise(.18, 'bandpass', 5200 + Math.random() * 1400, .045 * loud, at + time, .004);
+}
+// Soft sleigh bells over the music while a festival is on.
+let bells = null;
+export function festivalBells(on) {
+  if (on && !bells) { jingle(); bells = setInterval(() => jingle(), 2600); }
+  if (!on && bells) { clearInterval(bells); bells = null; }
+}

@@ -4,7 +4,7 @@ import { missions } from './data.js';
 import { rules, streak as chain } from './balance.js';
 import { ITEMS, ITEM_KEYS } from './view.js';
 import { T, F, S, LANGUAGES, settings, keepSettings, showLanguage, load, store, hasSave,
-  applyVolume, playMusic, pauseMusic, allowSound, tap, bell, cheer, fanfare, gust } from './settings.js';
+  applyVolume, playMusic, pauseMusic, allowSound, tap, bell, cheer, fanfare, pop, comfort, wind, festivalBells } from './settings.js';
 
 const PAGE = 3;
 const ROLE_ROWS = [['자원 채취', ROLES.gathering], ['교신', ROLES.radio], ['자원 전달', ROLES.delivery]];
@@ -77,6 +77,7 @@ export class Screens {
     this.keys = new Set();
     this.loadFailed = false;
     this.#buildHud();
+    this.view.setCalm(settings.calm);
     this.#listen();
     this.#resize();
   }
@@ -107,6 +108,7 @@ export class Screens {
     this.listOpen = false;
     this.windows.replaceChildren();
     this.effects.replaceChildren();
+    this.confettiLayer.replaceChildren();
     this.tutorial = this.titleScreen = this.pausePanel = this.guide = this.options = null;
     show(this.notice, false);
     for (const label of this.labels) label.until = 0;
@@ -114,7 +116,7 @@ export class Screens {
     this.view.resetView(0);
     world.on('changed', (branch, text, value) => this.#changed(branch, text, value));
     world.on('gold', (branch, gold) => { this.#goldEffect(branch, gold); this.view.celebrate(branch); });
-    world.on('streak', (branch, count) => cheer(count));
+    world.on('streak', (branch, count) => { cheer(count); this.#confetti(branch); });
     world.on('weather', (event, step) => this.#weather(event, step));
     world.on('warning', months => this.#notify(months === 1 ? T('크리스마스까지 1개월 남았어요!') : F('크리스마스까지 {0}개월 남았어요!', months)));
     this.dirty = true;
@@ -126,7 +128,7 @@ export class Screens {
 
   #changed(branch, text, value) {
     this.message = value === undefined ? T(text) : F(text, T(value));
-    bell();
+    if (text.startsWith('의뢰 완료')) pop(); else bell();
     if (!branch && !text.startsWith('새 ') && this.menu !== 'contact') this.#notify(this.message);
     this.dirty = true;
   }
@@ -141,8 +143,25 @@ export class Screens {
     if (step > 2) return;
     const { world } = this, name = T(world.branches[branch].name);
     const days = Math.max(1, Math.ceil((from - world.elapsed) * 365 / world.yearSeconds));
-    if (kind === 'storm') gust(); else bell();
+    if (kind === 'storm') wind(); else bell();
     this.#notify((step === 1 ? S('soon', days, name, S(kind)) + '.' : `${name}: ${S(kind)}!`) + ' ' + S(kind + '_info'));
+  }
+  // A small burst of paper snow over the branch. Calm mode leaves it out.
+  #confetti(branch) {
+    if (settings.calm || this.waiting) return;
+    const point = this.view.home(branch.stage - 1, 6), burst = el('.confetti');
+    burst.style.transform = `translate(${point.x}px,${point.y}px)`;
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * Math.PI * 2 + Math.random() * .4, far = 34 + Math.random() * 30;
+      const piece = el('i');
+      piece.style.setProperty('--x', `${(Math.cos(angle) * far).toFixed(0)}px`);
+      piece.style.setProperty('--y', `${(Math.sin(angle) * far * .7 - 26).toFixed(0)}px`);
+      piece.style.setProperty('--turn', `${Math.round(Math.random() * 540 - 270)}deg`);
+      piece.style.background = ['#ffcd50', '#f05c6e', '#7fe0a8', '#9fd3ff', '#fff'][i % 5];
+      burst.append(piece);
+    }
+    this.confettiLayer.append(burst);
+    setTimeout(() => burst.remove(), 1600);
   }
   #branchError(branch, text) {
     this.message = T(text);
@@ -153,7 +172,7 @@ export class Screens {
   }
   #goldEffect(branch, gold) {
     if (this.waiting) return;
-    const node = el('.gold-effect', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `+${gold} G`);
+    const node = el('.gold-effect', {}, el('span.wish-plus', {}, '★ +1'), el('span', {}, el('img', { src: 'assets/ui/coin.webp', alt: '' }), `+${gold} G`));
     node.branch = branch.stage - 1;
     node.born = performance.now();
     this.effects.append(node);
@@ -169,6 +188,7 @@ export class Screens {
     this.menuPanel = el('.tree-menu');
     this.labelLayer.append(this.menuPanel);
     this.effects = el('.effects');
+    this.confettiLayer = el('.effects');
     this.selection = el('.selection', { hidden: true });
 
     this.status = el('.status');
@@ -212,7 +232,7 @@ export class Screens {
     this.vacation = el('.vacation', { hidden: true }, el('div', {}, this.vacationText, this.vacationHint), this.skipButton);
     this.modal = el('.modal-layer');
     this.windows = el('.windows');
-    root.append(this.labelLayer, this.effects, this.selection, this.chips, this.idleButton, this.header, this.sidebar, this.contactBar, this.taskBar,
+    root.append(this.labelLayer, this.confettiLayer, this.effects, this.selection, this.chips, this.idleButton, this.header, this.sidebar, this.contactBar, this.taskBar,
       this.vacation, this.coachArrow, this.coachCard, this.modal, this.notice, this.windows);
     // Buttons click, and the first click of all allows music.
     document.addEventListener('pointerdown', allowSound, { capture: true });
@@ -309,10 +329,10 @@ export class Screens {
     }
     for (const node of [...this.effects.children]) {
       const age = (performance.now() - node.born) / 1000;
-      if (age > 1.5) { node.remove(); continue; }
-      const point = view.home(node.branch, 6 + age * 1.1);
-      node.style.transform = `translate(${point.x}px,${point.y}px) translate(-50%,-50%)`;
-      node.style.opacity = Math.min(1, (1.5 - age) / .5);
+      if (age > 2.2) { node.remove(); continue; }
+      const point = view.home(node.branch, 6 + age * .8);
+      node.style.transform = `translate(${point.x}px,${point.y}px) translate(-50%,-50%) scale(${Math.min(1, .6 + age * 2).toFixed(2)})`;
+      node.style.opacity = Math.min(1, (2.2 - age) / .6);
     }
   }
 
@@ -770,6 +790,7 @@ export class Screens {
     if (stock !== this.shownStock) { this.shownStock = stock; this.#wishList(); }
     if (this.dirty) this.#refresh();
     if (!this.notice.hidden && performance.now() > this.noticeUntil) show(this.notice, false);
+    festivalBells(!this.waiting && !world.over && world.branches.some(branch => branch.unlocked && world.eventAt(branch, 'festival')));
     if (this.titleScreen || this.resultShown) return;
     this.#updateStatus();
     this.#updateLabels();
@@ -901,7 +922,7 @@ export class Screens {
   #yearReport() {
     const { world } = this, { report } = world, line = (name, value) => el('.stat', {}, el('span', {}, name), el('b', {}, value));
     const id = report.done[Math.floor(Math.random() * report.done.length)], wish = missions.find(mission => mission.id === id);
-    if (report.failed) gust(); else fanfare();
+    if (report.failed) comfort(); else fanfare();
     this.report = this.#window('dim', el('.sheet.report', {}, el('h1', {}, S('report', report.year)), starPicture(world.finalYear, report.year),
       el('.grid', {}, line(S('report_done'), report.done.length), line(S('report_missed'), report.failed),
         line(S('report_gold'), `${report.gold} G`), line(S('report_trust'), `♥ ${world.trust}/5${report.trust ? ` (${report.trust > 0 ? '+' : ''}${report.trust})` : ''}`)),
@@ -986,7 +1007,8 @@ export class Screens {
         ['언어', LANGUAGES[next.language], d => { next.language = (next.language + d + LANGUAGES.length) % LANGUAGES.length; }],
         ['전체 음량', next.master + '%', d => step('master', d)],
         ['효과음', next.effects + '%', d => step('effects', d)],
-        ['음소거', say(next.mute ? '켜짐' : '꺼짐'), () => { next.mute = !next.mute; }]];
+        ['음소거', say(next.mute ? '켜짐' : '꺼짐'), () => { next.mute = !next.mute; }],
+        ['차분한 모드', say(next.calm ? '켜짐' : '꺼짐'), () => { next.calm = !next.calm; }]];
       const change = (action, d) => () => { action(d); applyVolume(next); draw(); };
       sheet.replaceChildren(el('h1', {}, say('설정')),
         ...rows.map(([name, value, action]) => el('.option', {}, el('b', {}, say(name)),
@@ -995,6 +1017,7 @@ export class Screens {
           const { language, ...sound } = next;
           Object.assign(settings, sound);
           keepSettings();
+          this.view.setCalm(settings.calm);
           if (language !== settings.language) this.#setLanguage(language);
           this.#closeSettings();
         })));
@@ -1048,11 +1071,12 @@ export class Screens {
     this.resultShown = true;
     this.save();
     const { record, best, fresh } = this.#remember();
-    if (world.cleared) fanfare(); else gust();
+    if (world.cleared) fanfare(); else comfort();
     const layer = this.#window('result', el(`.picture.${world.cleared ? 'clear' : 'gameover'}`, { role: 'img', ariaLabel: T(world.cleared ? '게임 클리어!' : '게임 종료') }),
       el('.ending', {}, el('.ending-stars', {}, stars(world.stars)),
         el('b', {}, S('score', world.score.toLocaleString('en')) + '  ·  ' + (record ? S('record') : S('best', best.score.toLocaleString('en')))),
         el('p', {}, S(!world.cleared ? 'end_lose' : world.mode === 'story' ? 'end_win' : 'end_short')),
+        world.cleared ? null : el('p.tip', {}, S('lose_tip')),
         fresh.length ? el('p.fresh', {}, S('badge_new', fresh.map(id => S('badge_' + id)).join(', '))) : null, el('small', {}, S('star_hint', world.finalYear / 2))),
       el('.row', {}, el('button.start', { onclick: () => this.open(new World()) }, el('span', {}, T('타이틀로 돌아가기'))),
         el('button.start', { onclick: () => layer.append(this.#statistics()) }, el('span', {}, T('통계 보기')))));

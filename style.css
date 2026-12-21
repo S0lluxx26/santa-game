@@ -84,8 +84,18 @@ b.coast { background: #43a1aa; } b.summer { background: #559b56; } b.desert { ba
 .tree-menu .locked { display: block; padding: .06rem .16rem; font-size: .26rem; }
 .staff .row + .row { margin-top: .1rem; } .staff .row { font-size: .26rem; justify-content: flex-end; } .staff .row b:first-child { margin-right: auto; padding: 0 .2rem 0 .08rem; white-space: pre; }
 .staff .count { min-width: .7rem; text-align: center; } .staff button { min-width: .74rem; }
-.gold-effect { display: flex; align-items: center; gap: .06rem; color: var(--gold); font-size: .3rem; font-weight: bold; text-shadow: 0 .02rem .06rem #000, 0 0 .03rem #000; }
-.gold-effect img { width: .55rem; }
+.gold-effect { display: flex; flex-direction: column; align-items: center; color: var(--gold); font-size: .3rem; font-weight: bold; text-shadow: 0 .02rem .06rem #000, 0 0 .03rem #000; }
+.gold-effect > span { display: flex; align-items: center; gap: .06rem; }
+.gold-effect img { width: .5rem; } .gold-effect .wish-plus { color: #fff; font-size: .26rem; }
+/* Paper snow for combos: a few small pieces that drift out and fade. */
+.confetti { position: absolute; left: 0; top: 0; }
+.confetti i { position: absolute; width: 7px; height: 4px; border-radius: 1px; opacity: 0; animation: confetti 1.5s ease-out forwards; }
+@keyframes confetti {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  60% { opacity: .9; }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 40px)) rotate(var(--turn)); }
+}
+.ending .tip { font-size: .22rem; opacity: .9; }
 .selection { position: absolute; background: rgb(89 166 255 / .24); border: 1px solid rgb(160 205 255 / .9); }
 
 /* Messages */
