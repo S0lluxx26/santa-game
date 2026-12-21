@@ -35,7 +35,7 @@ header { position: absolute; top: .18rem; left: .22rem; right: .22rem; min-heigh
 .tool-gap { width: .02rem; height: .4rem; background: rgb(42 62 57 / .25); margin: 0 .06rem; }
 .tools { display: flex; gap: .12rem; align-items: center; flex: none; }
 .tools button { min-width: .6rem; }
-.speed { background: #779084; min-width: .8rem !important; } .speed.chosen { background: var(--green); }
+.speed { background: var(--green); min-width: .8rem !important; }
 .pause { display: flex; align-items: center; justify-content: center; gap: .07rem; }
 .pause i { width: .07rem; height: .24rem; background: #fff; border-radius: .02rem; }
 .list-button { display: none; }
